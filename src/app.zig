@@ -20,9 +20,7 @@ pub fn init() !void {
     const alloc = allocator();
 
     // Load config
-    config.load(alloc) catch |err| {
-        std.debug.print("⚠️ Config load failed: {} - using defaults\n", .{err});
-    };
+    try config.load(alloc);
 
     std.debug.print("✅ AppState initialized with GPA\n", .{});
 }

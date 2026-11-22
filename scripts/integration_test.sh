@@ -75,6 +75,10 @@ say "Building"
 if command -v zig >/dev/null 2>&1; then ZIG=zig; else ZIG="$HOME/.local/zig/zig"; fi
 # Build artifacts and static files stay outside the checkout nginx serves.
 cp -a "$ROOT/public" "$WORKDIR/public"
+# Synthetic sibling-prefix symlink, owned solely by this temporary harness.
+mkdir "$WORKDIR/public-secrets"
+printf '%s' 'INTEGRATION_ONLY_STATIC_CANARY' > "$WORKDIR/public-secrets/canary.txt"
+ln -s ../public-secrets/canary.txt "$WORKDIR/public/boundary-canary.txt"
 cp "$ROOT/scripts/fixtures/startup.env" "$WORKDIR/.env"
 "$ZIG" build -j4 -Doptimize="${OPTIMIZE:-Debug}" --prefix "$WORKDIR/build"
 
@@ -163,6 +167,10 @@ if [ "${RUN_SECURITY:-0}" = 1 ]; then
     say "Security regressions"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
         node scripts/security_test.mjs
+fi
+if [ "${RUN_CAPACITY:-0}" = 1 ]; then
+    say "Bounded password work and request bodies"
+    BASE_URL="http://127.0.0.1:$APP_PORT" node scripts/capacity_test.mjs
 fi
 if [ "${RUN_TRASH:-0}" = 1 ]; then
     say "Task trash regressions"

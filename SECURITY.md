@@ -62,9 +62,10 @@ Primary attacker capabilities:
 - A database EDITOR is scoped to one database, not one tenant. Authorization
   remains application-enforced; a compromised runtime can access all accounts
   and tasks in that database. SMTP secrets are also readable by the service.
-- Some permission checks, invitation acceptance and account/password changes
-  span separate statements. Concurrent membership revocation and partial
-  failures need more transaction coverage. Signup enumeration remains open.
+- Account/password changes, invite consumption and workspace/task mutations
+  have transaction-bound safeguards and concurrency regressions. This does
+  not establish that every possible race has been eliminated. Signup
+  enumeration remains open.
 - Bind variables are emitted as `LET $x = "…"` prefixes with hand-written
   escaping rather than a native parameter protocol, because SurrealDB's HTTP
   `/sql` endpoint takes no separate variables. The escaper is unit-tested and
@@ -76,9 +77,32 @@ Primary attacker capabilities:
   corpus provenance/update policy, passkeys/MFA and recovery codes remain work.
 - Rate-limit state inside the application lives in process memory. The nginx
   zones in front of it cover a restart; the per-account login budget does not.
-- Durable email, quotas/pagination, tested alert delivery and encrypted off-host
-  backups remain operational priorities. A same-host export is not disaster
-  recovery. See the dated audit and delivery plan for the full backlog.
+- Email uses an encrypted transactional outbox; task views are paginated and
+  workspace task/text quotas are enforced. Tested alert delivery, global disk
+  budgets and encrypted off-host backups remain work. A same-host export is
+  not disaster recovery. See the dated audit and delivery plan.
+
+## Availability budgets
+
+- Password workflows (signup, login including decoy verification, reset,
+  password change, account deletion and ownership transfer) share a process
+  admission budget: at most two at once, or one with two request threads.
+  Excess requests receive 503 with `Retry-After: 2` without waiting. This can
+  temporarily reject legitimate logins during a flood; it preserves capacity
+  for other requests. `SERVER_THREADS` is bounded to 2–16; invalid values use
+  the CPU-based default. This is not a guarantee against all forms of DoS.
+- Each rate limiter retains at most 4,096 keys of at most 256 bytes. Existing
+  keys retain their budgets when full; new keys fail closed until expired
+  entries are reclaimed. Saturation can deny legitimate new clients. State
+  still resets on process restart and is not a durable account lockout.
+- Request bodies are capped at 64 KiB by the HTTP listener, before JSON
+  parsing. Route-specific limits remain in effect (saved views: 32 KiB).
+- An unreadable or oversized configuration file fails startup. An absent
+  `.env` is allowed so configuration can come entirely from the environment.
+- Backend static-file containment checks the canonical directory boundary,
+  including sibling names with a shared prefix, and opens the canonical path.
+  Releases must remain read-only to the runtime; nginx's independent file
+  serving needs its own deployment controls.
 
 ## Operational Notes
 

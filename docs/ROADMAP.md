@@ -1,5 +1,7 @@
 # Roadmap
 
+Current findings and next product stages: [2026-11-23 audit and plan](AUDIT-2026-11-23.md).
+
 The current prioritized plan is [DELIVERY-PLAN.md](DELIVERY-PLAN.md), informed
 by the [2026-09-06 audit](AUDIT-2026-09-06.md). The sections below describe the
 earlier baseline and retain useful historical context.

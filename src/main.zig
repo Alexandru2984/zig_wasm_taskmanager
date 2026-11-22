@@ -6,6 +6,8 @@ const config = @import("config/config.zig");
 const http = @import("util/http.zig");
 const log = @import("util/log.zig");
 const rate_limiter = @import("util/rate_limiter.zig");
+const auth_budget = @import("util/auth_budget.zig");
+var password_budget = auth_budget.Budget.init(2);
 
 // Handlers
 const auth_handler = @import("handlers/auth.zig");
@@ -24,6 +26,7 @@ test {
     _ = @import("config/config.zig");
     _ = @import("util/validation.zig");
     _ = @import("util/rate_limiter.zig");
+    _ = @import("util/auth_budget.zig");
     _ = @import("util/task_page.zig");
     _ = @import("util/task_version.zig");
     _ = @import("util/task_search.zig");
@@ -133,11 +136,14 @@ pub fn main() !void {
         log.warn("CORS_ORIGIN is not set in .env — cross-origin requests will have no ACAO header", .{});
     }
 
+    const threads = serverThreads();
+    password_budget = auth_budget.Budget.init(@intCast(threads));
     var listener = zap.HttpListener.init(.{
         .port = port,
         .interface = interface_z.ptr,
         .on_request = handleRequest,
         .log = true,
+        .max_body_size = 64 * 1024,
     });
     try listener.listen();
 
@@ -145,7 +151,7 @@ pub fn main() !void {
     log.banner("Task Manager", interface, port);
 
     zap.start(.{
-        .threads = serverThreads(),
+        .threads = threads,
         // Deliberately one process, not one per core.
         //
         // Several things in this program are per-process and would misbehave
@@ -182,8 +188,8 @@ fn serverThreads() i16 {
             log.warn("SERVER_THREADS is not a number ({s}); using the default", .{raw});
             return defaultThreads(DEFAULT_MAX);
         };
-        if (parsed < 1) {
-            log.warn("SERVER_THREADS must be at least 1; using the default", .{});
+        if (parsed < 2 or parsed > DEFAULT_MAX) {
+            log.warn("SERVER_THREADS must be between 2 and 16; using the default", .{});
             return defaultThreads(DEFAULT_MAX);
         }
         return parsed;
@@ -352,6 +358,14 @@ fn handleApi(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !vo
         try http.jsonError(r, 403, "Invalid CSRF token");
         return;
     }
+
+    const password_work = auth_budget.passwordWorkflow(req_method, path);
+    if (password_work and !password_budget.acquire()) {
+        r.setHeader("Retry-After", "2") catch {};
+        try http.jsonError(r, 503, "Authentication is busy. Please retry shortly.");
+        return;
+    }
+    defer if (password_work) password_budget.release();
 
     // Auth routes. Every state-changing endpoint must be POST; /api/auth/me is
     // a read and allows GET. Reject anything else with 405 Method Not Allowed.
@@ -778,7 +792,7 @@ fn serveStatic(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !
     };
 
     // Ensure file is within public directory
-    if (!std.mem.startsWith(u8, real_path, public_base)) {
+    if (!withinDirectory(public_base, real_path)) {
         log.warn("Path escape blocked: {s} not in {s}", .{ real_path, public_base });
         r.setStatus(.forbidden);
         try r.sendBody("403 Forbidden");
@@ -824,7 +838,7 @@ fn serveStatic(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !
         r.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'") catch {};
     }
 
-    const file = cwd.openFile(file_path, .{}) catch {
+    const file = cwd.openFile(real_path, .{}) catch {
         r.setStatus(.not_found);
         try r.sendBody("404 Not Found");
         return;
@@ -853,4 +867,17 @@ fn serveStatic(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !
 
     r.setStatus(.ok);
     try r.sendBody(content);
+}
+
+fn withinDirectory(directory: []const u8, path: []const u8) bool {
+    return path.len > directory.len and std.mem.startsWith(u8, path, directory) and
+        path[directory.len] == std.fs.path.sep;
+}
+
+test "static canonical paths require a directory boundary, not a shared prefix" {
+    try std.testing.expect(withinDirectory("/app/public", "/app/public/style.css"));
+    try std.testing.expect(withinDirectory("/app/public", "/app/public/assets/icon.svg"));
+    try std.testing.expect(!withinDirectory("/app/public", "/app/public-private/secret.txt"));
+    try std.testing.expect(!withinDirectory("/app/public", "/app/public"));
+    try std.testing.expect(!withinDirectory("/app/public", "/app/.env"));
 }

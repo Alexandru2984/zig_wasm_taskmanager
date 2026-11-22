@@ -8,6 +8,8 @@ const std = @import("std");
 pub const RateLimitConfig = struct {
     max_requests: u32 = 5, // Max requests per window
     window_seconds: u64 = 60, // Window size in seconds
+    max_keys: usize = 4096,
+    max_key_bytes: usize = 256,
 };
 
 /// Rate limiter state for a single IP
@@ -22,6 +24,7 @@ pub const RateLimiter = struct {
     config: RateLimitConfig,
     allocator: std.mem.Allocator,
     mutex: std.Thread.Mutex,
+    last_capacity_cleanup: i64 = -1,
 
     pub fn init(allocator: std.mem.Allocator, config: RateLimitConfig) RateLimiter {
         return .{
@@ -49,6 +52,7 @@ pub const RateLimiter = struct {
 
         const now = std.time.timestamp();
         const window_size: i64 = @intCast(self.config.window_seconds);
+        if (ip.len == 0 or ip.len > self.config.max_key_bytes) return false;
 
         // SECURITY: every allocation failure below denies the request rather
         // than allowing it. This limiter guards login and password reset; an
@@ -73,6 +77,7 @@ pub const RateLimiter = struct {
             return true;
         } else {
             // New IP - add to map
+            if (!self.hasCapacity(now)) return false;
             const ip_copy = self.allocator.dupe(u8, ip) catch return false;
             self.map.put(ip_copy, .{ .count = 1, .window_start = now }) catch {
                 self.allocator.free(ip_copy);
@@ -92,11 +97,13 @@ pub const RateLimiter = struct {
         const now = std.time.timestamp();
         const window_size: i64 = @intCast(self.config.window_seconds);
 
+        if (ip.len == 0 or ip.len > self.config.max_key_bytes) return false;
+
         if (self.map.get(ip)) |state| {
             if (now - state.window_start >= window_size) return true; // window expired
             return state.count < self.config.max_requests;
         }
-        return true;
+        return self.hasCapacity(now);
     }
 
     /// Get remaining requests for an IP
@@ -106,6 +113,7 @@ pub const RateLimiter = struct {
 
         const now = std.time.timestamp();
         const window_size: i64 = @intCast(self.config.window_seconds);
+        if (ip.len == 0 or ip.len > self.config.max_key_bytes) return 0;
 
         if (self.map.get(ip)) |state| {
             if (now - state.window_start >= window_size) {
@@ -116,31 +124,45 @@ pub const RateLimiter = struct {
             }
             return self.config.max_requests - state.count;
         }
-        return self.config.max_requests;
+        return if (self.hasCapacity(now)) self.config.max_requests else 0;
     }
 
     /// Clean up old entries (call periodically)
     pub fn cleanup(self: *RateLimiter) void {
         self.mutex.lock();
         defer self.mutex.unlock();
+        self.cleanupLocked(std.time.timestamp());
+    }
 
-        const now = std.time.timestamp();
-        const window_size: i64 = @intCast(self.config.window_seconds);
-        const expiry_threshold = now - (window_size * 2); // Keep for 2x window
-
-        var to_remove = std.ArrayListUnmanaged([]const u8){};
-        defer to_remove.deinit(self.allocator);
-
-        var it = self.map.iterator();
-        while (it.next()) |entry| {
-            if (entry.value_ptr.window_start < expiry_threshold) {
-                to_remove.append(self.allocator, entry.key_ptr.*) catch continue;
-            }
+    fn hasCapacity(self: *RateLimiter, now: i64) bool {
+        if (self.map.count() < self.config.max_keys) return true;
+        // Bound a full-map scan to once per second during a new-key flood.
+        if (self.last_capacity_cleanup != now) {
+            self.last_capacity_cleanup = now;
+            self.cleanupLocked(now);
         }
+        return self.map.count() < self.config.max_keys;
+    }
 
-        for (to_remove.items) |key| {
-            _ = self.map.remove(key);
-            self.allocator.free(key);
+    fn cleanupLocked(self: *RateLimiter, now: i64) void {
+        const window_size: i64 = @intCast(self.config.window_seconds);
+        // Fixed-size batches: cleanup must also work under memory pressure.
+        while (true) {
+            var keys: [128][]const u8 = undefined;
+            var count: usize = 0;
+            var it = self.map.iterator();
+            while (it.next()) |entry| {
+                if (now - entry.value_ptr.window_start >= window_size) {
+                    keys[count] = entry.key_ptr.*;
+                    count += 1;
+                    if (count == keys.len) break;
+                }
+            }
+            for (keys[0..count]) |key| {
+                _ = self.map.remove(key);
+                self.allocator.free(key);
+            }
+            if (count < keys.len) break;
         }
     }
 };
@@ -166,7 +188,7 @@ pub fn initAll(allocator: std.mem.Allocator) void {
     // Login per account/email: slows distributed credential stuffing.
     login_account_limiter = RateLimiter.init(allocator, .{ .max_requests = 10, .window_seconds = 300 });
 
-    // Signup: 3 per minute (prevent account enumeration)
+    // Signup: 3 per minute (limit account creation abuse, not enumeration)
     signup_limiter = RateLimiter.init(allocator, .{ .max_requests = 3, .window_seconds = 60 });
 
     // Forgot password: 3 per minute
@@ -307,4 +329,36 @@ test "peek does not consume budget but reflects exhaustion" {
 
     // Once exhausted, peek reports blocked too.
     try std.testing.expect(!rl.peek("k"));
+}
+
+test "new rate-limit keys fail closed at capacity without resetting existing budgets" {
+    var rl = RateLimiter.init(std.testing.allocator, .{ .max_requests = 2, .max_keys = 2, .max_key_bytes = 4 });
+    defer rl.deinit();
+    try std.testing.expect(!rl.isAllowed(""));
+    try std.testing.expect(!rl.isAllowed("large"));
+    try std.testing.expect(rl.isAllowed("a"));
+    try std.testing.expect(rl.isAllowed("b"));
+    try std.testing.expect(!rl.isAllowed("c"));
+    try std.testing.expect(!rl.peek("c"));
+    try std.testing.expectEqual(@as(u32, 0), rl.getRemaining("c"));
+    try std.testing.expect(rl.isAllowed("a"));
+    try std.testing.expect(!rl.isAllowed("a"));
+    try std.testing.expectEqual(@as(u32, 2), rl.map.count());
+    rl.map.getPtr("b").?.window_start -= 61;
+    rl.cleanup();
+    try std.testing.expect(rl.isAllowed("c"));
+    try std.testing.expect(!rl.isAllowed("a"));
+}
+
+test "rate-limit cleanup frees multiple stack batches without allocations" {
+    var rl = RateLimiter.init(std.testing.allocator, .{});
+    defer rl.deinit();
+    for (0..300) |i| {
+        var key: [16]u8 = undefined;
+        try std.testing.expect(rl.isAllowed(try std.fmt.bufPrint(&key, "key{d}", .{i})));
+    }
+    var it = rl.map.valueIterator();
+    while (it.next()) |state| state.window_start -= 61;
+    rl.cleanup();
+    try std.testing.expectEqual(@as(u32, 0), rl.map.count());
 }
