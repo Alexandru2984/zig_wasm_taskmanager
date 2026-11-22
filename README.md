@@ -20,6 +20,10 @@ systemd-sandboxed VPS deployment.
 - Full task editing: title, notes, tags, priority, due date, assignee and
   recurrence, edited inline; plus search across titles/notes/tags, filters
   (active, done, overdue, high priority) and five sort orders.
+- Quick date presets in the composer/editor (Today, Tomorrow, Next Monday,
+  No date), device-local calendar arithmetic across DST, and composer notes.
+  Failed task creation keeps the draft; pending submissions cannot duplicate
+  a click, and logout clears private composer content.
 - Server-paged list/board: at most 50 parents and one 50-child page in the main
   task collection, with global workspace counters and server search/filter/sort.
   Exact-tag filtering reaches beyond the top 50 facets; drafts survive failed
@@ -149,10 +153,12 @@ See [durable email operations](docs/DURABLE-EMAIL.md) before upgrading an existi
 
 ```bash
 ./scripts/check.sh            # formatting, build, unit tests
+node scripts/date_presets_test.mjs # calendar boundaries and four timezones
 ./scripts/integration_test.sh # API against a throwaway SurrealDB
 npm ci
 node scripts/mail_ops_test.mjs
 RUN_MAIN_VIEW=1 RUN_SECURITY=1 RUN_TRASH=1 RUN_PAGINATION=1 RUN_VERSIONS=1 RUN_SEARCH=1 RUN_QUOTAS=1 RUN_UI=1 RUN_OUTBOX=1 ./scripts/integration_test.sh # isolated full suite
+RUN_CAPACITY=1 ./scripts/integration_test.sh # password admission, body size, static containment
 ```
 
 CI covers formatting/unit, API, browser and portable Docker installation tests.

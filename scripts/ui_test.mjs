@@ -89,11 +89,13 @@ try {
     await m.fill('#taskInput', 'Offline task with metadata');
     await m.selectOption('#taskPriority', 'high');
     await m.fill('#taskTags', 'work, urgent');
+    await m.fill('#taskNotes', 'Context kept while signed out');
     await m.click('#taskForm button[type=submit]');
     await m.waitForFunction(
         () => document.querySelectorAll('.task-item').length === 2, null, { timeout: 10000 });
     record('signed-out tags are kept', (await m.locator('.task-tag').count()) === 2);
     record('signed-out priority is kept', (await m.locator('.task-badge-high').count()) === 1);
+    record('signed-out composer notes are kept', (await m.locator('.task-notes').allTextContents()).includes('Context kept while signed out'));
 
     await m.click('.task-item >> nth=0 >> [data-act="edit"]');
     await m.waitForSelector('.task-edit', { timeout: 10000 });
@@ -111,6 +113,20 @@ try {
         (await m.locator('.task-tag').count()) === 2);
     record('the edit survives a reload',
         (await m.locator('.task-title').allTextContents()).includes('Edited while signed out'));
+
+    record('guest notes and Unicode text survive the full supported byte limits', await m.evaluate(async () => {
+        const title = 't'.repeat(500), notes = 'ă'.repeat(2500);
+        const saved = await addTask(title, null, 'normal', [], notes);
+        const task = getAnonTasks().find(t => t.title === title);
+        const valid = saved && task?.notes === notes;
+        if (task) { anonDelete(task.id); await loadTasks(); }
+        return valid;
+    }));
+    record('oversized Unicode guest notes are refused without truncation or creation', await m.evaluate(async () => {
+        const before = getAnonTasks().length;
+        const result = await addTask('Oversized notes', null, 'normal', [], 'ă'.repeat(2501));
+        return result === false && getAnonTasks().length === before;
+    }));
 
     await m.click('[data-filter="high"]');
     await m.click('.saved-view-panel summary');
@@ -183,6 +199,60 @@ try {
         () => document.querySelectorAll('#taskList .task-item').length === 2,
         null, { timeout: 20000 });
     record('tasks are created', true);
+
+    // A rejected write must retain every field. A pending write must not
+    // submit twice, and only a confirmed write may clear the composer.
+    await m.fill('#taskInput', 'A recoverable planning draft');
+    await m.fill('#taskNotes', 'Notes <script>stay text</script>');
+    await m.fill('#taskTags', 'planning');
+    await m.locator('#composerDatePresets [data-date-preset="tomorrow"]').click();
+    const plannedDate = await m.inputValue('#taskDueDate');
+    record('quick scheduling sets tomorrow at local 09:00', plannedDate.endsWith('T09:00'));
+    await m.route('**/api/tasks', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Planning fixture unavailable"}' }));
+    await m.click('#taskForm button[type=submit]');
+    await m.waitForFunction(() => !document.getElementById('taskForm').hasAttribute('aria-busy'));
+    record('failed creation keeps title, notes, tags and due date',
+        await m.inputValue('#taskInput') === 'A recoverable planning draft' &&
+        await m.inputValue('#taskNotes') === 'Notes <script>stay text</script>' &&
+        await m.inputValue('#taskTags') === 'planning' && await m.inputValue('#taskDueDate') === plannedDate);
+    await m.unroute('**/api/tasks');
+    let releaseCreation;
+    const holdCreation = new Promise(resolve => { releaseCreation = resolve; });
+    let creationCount = 0;
+    await m.route('**/api/tasks', async route => { creationCount++; await holdCreation; await route.continue(); });
+    await m.click('#taskForm button[type=submit]');
+    await m.waitForFunction(() => document.getElementById('taskForm').getAttribute('aria-busy') === 'true');
+    await m.evaluate(() => {
+        document.getElementById('taskForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        document.getElementById('taskForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    record('pending creation disables controls and refuses duplicate submits', creationCount === 1 && await m.locator('#taskInput').isDisabled());
+    releaseCreation();
+    await m.waitForFunction(() => !document.getElementById('taskForm').hasAttribute('aria-busy'));
+    await m.unroute('**/api/tasks');
+    record('confirmed creation clears the draft', await m.inputValue('#taskInput') === '' && await m.inputValue('#taskNotes') === '');
+    const planned = await m.evaluate(() => state.tasks.find(t => t.title === 'A recoverable planning draft'));
+    record('notes and a local due date persist through the real API', planned?.notes === 'Notes <script>stay text</script>' && +new Date(planned.due_date) === await m.evaluate(value => +new Date(value), plannedDate));
+    for (const width of [320, 390, 768, 1440]) {
+        await m.setViewportSize({ width, height: 900 });
+        for (const theme of ['light', 'dark']) {
+            await m.evaluate(theme => document.documentElement.setAttribute('data-theme', theme), theme);
+            record(`planning composer fits ${width}px in ${theme}`, await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        }
+    }
+    await m.setViewportSize({ width: 320, height: 900 });
+    await m.locator(`[data-act="edit"][data-id="${planned.id}"]`).first().click();
+    await m.locator('.task-edit [data-date-preset="monday"]').click();
+    record('editor quick scheduling captures an unsaved draft', await m.evaluate(id => taskDrafts.get(id)?.dirty === true, planned.id));
+    record('date controls fit a 320px editor', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    record('date presets have touch-sized targets', await m.locator('.task-edit [data-date-preset="monday"]').evaluate(el => el.getBoundingClientRect().height >= 44));
+    await m.locator('.task-edit [data-act="cancel-edit"]').click();
+    await m.evaluate(async id => {
+        const task = state.tasks.find(t => t.id === id);
+        await api(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE', version: task.version });
+        await loadTasks();
+    }, planned.id);
+    await m.setViewportSize({ width: 390, height: 844 });
 
     const titles = await m.locator('.task-title').allTextContents();
     record('a script tag in a title renders as text', titles.some(t => t === xss));
@@ -430,18 +500,28 @@ try {
     record('logout discards a late private task response', await m.evaluate(async () => {
         const privateTasks = [...state.tasks];
         const originalFetch = window.fetch;
-        let finish;
+        let finish, finishCreation;
         window.fetch = (path, options) => path === '/api/tasks/view'
-            ? new Promise(resolve => { finish = resolve; }) : originalFetch(path, options);
+            ? new Promise(resolve => { finish = resolve; }) : path === '/api/tasks' && options.method === 'POST'
+            ? new Promise(resolve => { finishCreation = resolve; }) : originalFetch(path, options);
         try {
+            document.getElementById('taskInput').value = 'Private pending creation';
+            document.getElementById('taskNotes').value = 'Private pending notes';
+            document.getElementById('taskForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
             const pending = loadTasks();
             showLoggedOut();
+            document.getElementById('taskInput').value = 'New guest draft';
+            finishCreation(new Response(JSON.stringify({ id: 'tasks:late', title: 'Private pending creation', version: 0 }), { headers: { 'Content-Type': 'application/json' } }));
             finish(new Response(JSON.stringify({ items: privateTasks, next_cursor: null, as_of: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
             await pending;
             return state.user === null && state.tasks.length === 0 &&
                 document.querySelectorAll('.task-item').length === 0;
         } finally { window.fetch = originalFetch; }
     }));
+
+    record('logout clears private composer notes and late creation preserves a new guest draft',
+        await m.inputValue('#taskNotes') === '' && await m.inputValue('#taskInput') === 'New guest draft' &&
+        await m.locator('#taskInput').isEnabled());
 
     record('logout clears private delivery metadata', await m.locator('#mailDeliveryList li').count() === 0);
     record('logout clears private trash metadata', await m.locator('#trashList li').count() === 0);

@@ -27,7 +27,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="/style.css?v=9070e137">
+    <link rel="stylesheet" href="/style.css?v=7ebfd7d4">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -151,10 +151,15 @@
                     <div class="composer-field">
                         <label for="taskDueDate">Due date</label>
                         <input type="datetime-local" id="taskDueDate">
+                        <div id="composerDatePresets"></div>
                     </div>
                     <div class="composer-field">
                         <label for="taskTags">Tags</label>
                         <input type="text" id="taskTags" placeholder="work, urgent" autocomplete="off" maxlength="200">
+                    </div>
+                    <div class="composer-field composer-notes">
+                        <label for="taskNotes">Notes</label>
+                        <textarea id="taskNotes" rows="3" maxlength="5000" placeholder="Add context, links or a checklist…"></textarea>
                     </div>
                 </div>
             </form>
@@ -688,7 +693,8 @@
         </div>
     </div>
 
-    <script src="/app.js?v=4564bcb8"></script>
+    <script src="/task-dates.js?v=ac6abc0d"></script>
+    <script src="/app.js?v=bc45ac7c"></script>
     <script src="/task-view.js?v=538cda55"></script>
     <script src="/saved-views.js?v=bc7505e3"></script>
 </body>

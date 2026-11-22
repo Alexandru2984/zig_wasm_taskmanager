@@ -5,14 +5,14 @@
 const std = @import("std");
 
 const MAX_TASKS = 200;
-const MAX_TITLE_LEN = 256;
+const MAX_TITLE_LEN = 501;
 const MAX_DATE_LEN = 32;
-const MAX_NOTES_LEN = 1024;
+const MAX_NOTES_LEN = 5001;
 /// Tags are held as one comma-separated string rather than an array. The
 /// boundary to JavaScript is raw pointers and lengths, so every extra field is
 /// another pair of exports; one string that JS splits on commas is the same
 /// data with a fraction of the surface.
-const MAX_TAGS_LEN = 256;
+const MAX_TAGS_LEN = 513;
 
 const Task = struct {
     id: u32,
@@ -177,7 +177,7 @@ export fn getTaskCount() u32 {
 
 export fn getTaskId(index: u32) u32 {
     var count: u32 = 0;
-    for (tasks) |task| {
+    for (&tasks) |*task| {
         if (task.active) {
             if (count == index) return task.id;
             count += 1;

@@ -295,6 +295,7 @@ function showLoggedIn(user) {
     if (state.user !== user) resetUsage(true);
     if (state.user !== user) resetTaskSearch(true);
     if (state.user?.id !== user.id) {
+        resetComposer();
         resetWorkspacePanel(true);
         cancelTaskLoad();
         taskDrafts.clear();
@@ -350,6 +351,7 @@ function renderVerifiedBadge(user) {
 }
 
 function showLoggedOut() {
+    resetComposer();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -722,7 +724,11 @@ function getAnonTasks() {
 function anonAdd(title, dueDate, priority, notes = '', tags = []) {
     suppressRender = true;
     if (wasmReady()) {
-        wasmAddTask(title, dueDate, priority, notes, tags);
+        if (!wasmAddTask(title, dueDate, priority, notes, tags)) {
+            suppressRender = false;
+            toast('Guest storage holds up to 200 tasks. Remove a task before adding another.', 'error');
+            return false;
+        }
         persistAnon();
     } else {
         const snap = readSnapshot();
@@ -730,6 +736,7 @@ function anonAdd(title, dueDate, priority, notes = '', tags = []) {
         writeSnapshot(snap);
     }
     suppressRender = false;
+    return true;
 }
 
 function anonUpdate(id, patch) {
@@ -789,7 +796,7 @@ async function initWasm() {
                 js_renderTasks: () => { if (!suppressRender) loadTasks(); },
             },
         };
-        const response = await fetch('/app.wasm?v=f01f59ea');
+        const response = await fetch('/app.wasm?v=415841ca');
         if (!response.ok) throw new Error('WASM fetch failed');
         const bytes = await response.arrayBuffer();
         const result = await WebAssembly.instantiate(bytes, importObject);
@@ -832,6 +839,7 @@ async function loadWorkspaces() {
 
     state.workspaces = data;
     if (!state.workspaces.some(w => w.id === state.currentWorkspaceId)) {
+        resetComposer();
         let saved = null;
         try {
             saved = localStorage.getItem('workspaceId');
@@ -870,7 +878,8 @@ function renderWorkspaceBar() {
 }
 
 function switchWorkspace(id) {
-    if ([...taskDrafts.values()].some(draft => draft.dirty) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    resetComposer();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -1636,6 +1645,9 @@ function renderTaskEditor(task) {
         }
     }
     due.dataset.originalValue = due.value;
+    const dueGroup = document.createElement('div');
+    dueGroup.className = 'task-date-field';
+    dueGroup.append(due, buildDuePresets(due));
 
     const tags = document.createElement('input');
     tags.type = 'text';
@@ -1661,7 +1673,7 @@ function renderTaskEditor(task) {
 
     const assignee = isLoggedIn() && currentWorkspace() ? buildAssigneePicker({ ...task, assignee_id: draft.values?.assignee_id ?? task.assignee_id }) : null;
 
-    row.append(priority, due);
+    row.append(priority, dueGroup);
     const row2 = document.createElement('div');
     row2.className = 'task-edit-row';
     row2.appendChild(recurrence);
@@ -2038,15 +2050,25 @@ function renderTagChips(tasks) {
 
 // ---- Task mutations ----
 
+function taskTextError(title, notes, tags) {
+    const size = text => new TextEncoder().encode(text).length;
+    if (size(title) > 500) return 'The task title is too long. Shorten it before saving.';
+    if (size(notes) > 5000) return 'Notes are too long. Shorten them before saving; emoji and accented letters use more space.';
+    if (tags.some(tag => size(tag) > 32)) return 'A tag is too long. Shorten it before saving.';
+    return '';
+}
+
 async function addTask(title, dueDate, priority, tags, notes = '') {
+    const textError = taskTextError(title, notes, tags);
+    if (textError) { toast(textError, 'error'); return false; }
     dueDate = toApiDueDate(dueDate);
     if (!isLoggedIn()) {
         // Tags used to be dropped here: the composer collected them and the
         // signed-out path simply did not carry them, so they vanished without
         // a word. The WASM store holds them now.
-        anonAdd(title, dueDate, priority, notes, tags);
+        if (!anonAdd(title, dueDate, priority, notes, tags)) return false;
         await loadTasks();
-        return;
+        return true;
     }
 
     const body = { title, priority };
@@ -2057,14 +2079,15 @@ async function addTask(title, dueDate, priority, tags, notes = '') {
 
     const user = state.user, workspace = state.currentWorkspaceId;
     const { ok, data } = await api('/api/tasks', { method: 'POST', body });
-    if (state.user !== user || state.currentWorkspaceId !== workspace) return;
+    if (state.user !== user || state.currentWorkspaceId !== workspace) return false;
     if (!ok) {
         toast(data?.error || 'Could not add the task', 'error');
-        return;
+        return false;
     }
 
     await loadTasks();
     announce(`Added ${title}`);
+    return true;
 }
 
 async function toggleTask(id) {
@@ -2207,6 +2230,8 @@ async function saveTaskEdit(form) {
         toast('A task needs a title', 'error');
         return;
     }
+    const textError = taskTextError(title, field('notes').value, parseTags(field('tags').value));
+    if (textError) { toast(textError, 'error'); return; }
 
     // Signed out there is no API to call. Editing used to send the change to
     // the server anyway, get a 401, and report the session as expired — for a
@@ -3389,12 +3414,51 @@ function toApiDueDate(value) {
     return new Date(value).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
+function buildDuePresets(input) {
+    const group = document.createElement('div');
+    group.className = 'date-presets';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Quick due date');
+    for (const [preset, label] of [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['monday', 'Next Monday'], ['clear', 'No date']]) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'chip'; button.textContent = label;
+        button.dataset.datePreset = preset;
+        button.title = preset === 'clear' ? 'Remove due date' : `${label} at ${preset === 'today' ? '23:59' : '09:00'} in your device timezone`;
+        button.addEventListener('click', () => {
+            const value = taskDatePreset(preset);
+            if (value === null) { toast('Choose tomorrow or a later date', 'info'); return; }
+            refreshDueDateMin(input);
+            input.value = value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            input.focus();
+        });
+        group.append(button);
+    }
+    return group;
+}
+
+let composerSubmission = null;
+
+function hasComposerDraft() {
+    return Boolean($('taskInput').value.trim() || $('taskNotes').value.trim() || $('taskDueDate').value ||
+        $('taskTags').value.trim() || $('taskPriority').value !== 'normal');
+}
+
+function resetComposer() {
+    composerSubmission = null;
+    const form = $('taskForm');
+    form.reset(); form.removeAttribute('aria-busy');
+    for (const control of form.querySelectorAll('input, select, textarea, button')) control.disabled = false;
+}
+
 function bindComposer() {
     const form = $('taskForm');
     const input = $('taskInput');
     const details = $('composerDetails');
     const toggle = $('composerToggle');
     refreshDueDateMin($('taskDueDate'));
+    $('composerDatePresets').append(buildDuePresets($('taskDueDate')));
 
     toggle.addEventListener('click', () => {
         const open = details.hidden;
@@ -3405,26 +3469,38 @@ function bindComposer() {
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (composerSubmission) return;
         const title = input.value.trim();
         if (!title) return;
 
         const priority = $('taskPriority').value;
         const dueDate = $('taskDueDate').value || null;
         const tags = parseTags($('taskTags').value);
-
-        input.value = '';
-        $('taskDueDate').value = '';
-        $('taskTags').value = '';
-        $('taskPriority').value = 'normal';
-        input.focus();
-
-        await addTask(title, dueDate, priority, tags);
+        const notes = $('taskNotes').value;
+        const submission = composerSubmission = { user: state.user, workspace: state.currentWorkspaceId };
+        const controls = [...form.querySelectorAll('input, select, textarea, button')];
+        const disabled = controls.map(control => control.disabled);
+        form.setAttribute('aria-busy', 'true');
+        controls.forEach(control => { control.disabled = true; });
+        try {
+            const saved = await addTask(title, dueDate, priority, tags, notes);
+            if (composerSubmission === submission && saved && state.user === submission.user && state.currentWorkspaceId === submission.workspace) form.reset();
+        } catch (_) {
+            if (composerSubmission === submission) toast('Save could not be confirmed. Your draft is kept; refresh before retrying.', 'error');
+        } finally {
+            if (composerSubmission === submission) {
+                composerSubmission = null;
+                form.removeAttribute('aria-busy');
+                controls.forEach((control, index) => { control.disabled = disabled[index]; });
+                input.focus();
+            }
+        }
     });
 }
 
 function bindActions() {
     window.addEventListener('beforeunload', e => {
-        if ([...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
+        if (hasComposerDraft() || [...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
     });
     document.body.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');
