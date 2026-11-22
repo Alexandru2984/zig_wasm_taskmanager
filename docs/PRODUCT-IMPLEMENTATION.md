@@ -1,5 +1,7 @@
 # Product implementation plan — 2026-09-07
 
+Current audit and next implementation stages: [2026-11-23 review](AUDIT-2026-11-23.md).
+
 Baseline: b89fe81. This plan supersedes the ordering of the remaining items in
 DELIVERY-PLAN.md; the earlier audit and verification evidence remain valid.
 Completed means implemented, tested and committed, not merely listed here.
