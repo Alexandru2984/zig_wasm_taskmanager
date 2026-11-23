@@ -142,13 +142,15 @@ A completed rollback clears the previous pointer rather than offering a failed
 candidate as the next rollback target. An unavailable previous image must be
 reloaded from a trusted retained artifact.
 
-Only images declaring portable format 1 and schema family `018` are accepted.
-Existing family-015/016/017 installations require a separately reviewed upgrade;
-this tool intentionally refuses them. Family-017 lacks task-comment export and
+Only images declaring portable format 1 and schema family `019` are accepted.
+Existing family-015/016/017/018 installations require a separately reviewed upgrade;
+this tool intentionally refuses them. Family-018 lacks mention/inbox cleanup and
+export, family-017 lacks task-comment export and
 deletion hooks, family-016 also lacks personal-view lifecycle hooks, and
 family-015 additionally ignores archive state. None is an unconditional rollback
 target. This batch does not migrate another host or a client installation.
-See [task discussion compatibility](TASK-COMMENTS.md).
+See [task discussion compatibility](TASK-COMMENTS.md) and
+[mentions/inbox compatibility](MENTIONS-INBOX.md).
 This is a compatibility gate, not proof that an arbitrary image is trustworthy.
 Cross-family migrations/rollbacks require a new review/helper version. Never
 substitute a pre-trash or pre-version binary merely because it starts.

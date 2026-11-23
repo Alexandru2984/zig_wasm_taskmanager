@@ -38,3 +38,20 @@ test "comment IDs, membership types and integer page positions are bounded" {
     try std.testing.expectEqual(@as(i64, 25), try cursor("25"));
     for ([_][]const u8{ "", "01", "-1", "9007199254740992", "25;DELETE", "1.5" }) |value| try std.testing.expectError(error.InvalidCursor, cursor(value));
 }
+
+// Bound recipient validation before any database query or allocation-heavy work.
+pub fn validMentions(values: []const []const u8) bool {
+    if (values.len > 5) return false;
+    for (values, 0..) |value, i| {
+        if (!ids.validRecordIdFor(value, "users")) return false;
+        for (values[0..i]) |earlier| if (std.mem.eql(u8, value, earlier)) return false;
+    }
+    return true;
+}
+
+test "mention targets require unique typed IDs and a bounded recipient set" {
+    try std.testing.expect(validMentions(&.{ "users:a", "users:b" }));
+    try std.testing.expect(!validMentions(&.{ "users:a", "users:a" }));
+    try std.testing.expect(!validMentions(&.{"tasks:a"}));
+    try std.testing.expect(!validMentions(&.{ "users:a", "users:b", "users:c", "users:d", "users:e", "users:f" }));
+}

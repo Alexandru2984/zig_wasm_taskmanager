@@ -348,7 +348,37 @@ pub const ExportDocument = struct {
     email_deliveries: []const MailDelivery = &.{},
     saved_views: []const ExportSavedViews = &.{},
     comments: []const TaskComment = &.{},
+    notifications: []const ExportNotification = &.{},
+    notification_preferences: NotificationPreferences = .{},
 };
+
+pub const Mention = struct { user_id: []const u8, name: []const u8 };
+pub const NotificationPreferences = struct { mentions: bool = true, version: i64 = 0 };
+pub const ExportNotification = struct {
+    id: []const u8,
+    task_id: []const u8,
+    workspace_id: []const u8,
+    comment_id: []const u8,
+    seq: i64,
+    version: i64,
+    read: bool,
+    dismissed: bool,
+    created_at: []const u8,
+};
+pub const MentionNotification = struct {
+    id: []const u8,
+    task_id: []const u8,
+    workspace_id: []const u8,
+    comment_id: []const u8,
+    task_title: []const u8,
+    workspace_name: []const u8,
+    author_name: []const u8,
+    seq: i64,
+    version: i64,
+    read: bool,
+    created_at: []const u8,
+};
+pub const NotificationPage = struct { items: []MentionNotification, unread: i64, total: i64, through_seq: i64 };
 
 pub const TaskComment = struct {
     id: []const u8,
@@ -357,6 +387,8 @@ pub const TaskComment = struct {
     author_id: []const u8,
     author_name: []const u8 = "Former teammate",
     body: []const u8,
+    mentions: []const Mention = &.{},
+    mention_slots: i64 = 0,
     seq: i64,
     version: i64,
     created_at: []const u8,
@@ -375,8 +407,8 @@ pub const CommentThread = struct {
     items: []TaskComment,
 };
 
-pub const CreateCommentRequest = struct { client_id: []const u8, membership_id: []const u8, body: []const u8 };
-pub const ChangeCommentRequest = struct { membership_id: []const u8, body: ?[]const u8 = null };
+pub const CreateCommentRequest = struct { client_id: []const u8, membership_id: []const u8, body: []const u8, mentions: []const []const u8 = &.{} };
+pub const ChangeCommentRequest = struct { membership_id: []const u8, body: ?[]const u8 = null, mentions: ?[]const []const u8 = null };
 
 // --- Common ---
 

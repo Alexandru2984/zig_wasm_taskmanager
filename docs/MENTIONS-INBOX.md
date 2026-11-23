@@ -52,3 +52,19 @@ with a pre-migration export during recovery.
 Array operations follow the official [SurrealQL array reference](https://surrealdb.com/docs/reference/query-language/functions/database-functions/array).
 
 Execution evidence is appended only after checks have run.
+
+## API verification
+
+67 unit checks, 37 smoke checks, 22 dedicated mention/inbox API scenarios and
+all 23 existing discussion API scenarios pass against isolated SurrealDB 3.2.4
+with a database-scoped EDITOR serving process. Coverage includes invalid and
+foreign recipients, canonical replay, lifetime fanout, read/dismiss revisions,
+preference races, cutoff read-all, trash/archive, revocation/rejoin, forged
+references, retention/keysets, transaction rollback and account cleanup races.
+Export retains personal read/dismiss state and references without dereferencing
+private titles/messages after access is lost. Preference GET performs no write.
+
+The existing account-deletion race fixture keeps the competing insert delayed
+longer to cover the enlarged cleanup scan while preserving its requirement that
+revocation wins and the delayed insertion fails. Portable start/upgrade/rollback
+refuse all four prior families before mutation (12 checks).

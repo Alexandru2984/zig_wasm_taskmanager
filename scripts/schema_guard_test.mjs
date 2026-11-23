@@ -7,7 +7,7 @@ import {main} from './portable.mjs';
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'taskmanager-schema-guard-'));
 let passed=0;
 try{
-    for(const schema of ['015','016','017']){
+    for(const schema of ['015','016','017','018']){
         const dir=path.join(root,schema);fs.mkdirSync(dir,{mode:0o700});
         const state=JSON.stringify({format:1,schema});
         for(const file of ['state.json','compose.yaml','bootstrap.yaml','bootstrap.env'])fs.writeFileSync(path.join(dir,file),file==='state.json'?state:'fixture',{mode:0o600});

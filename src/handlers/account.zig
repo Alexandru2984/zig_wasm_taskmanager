@@ -200,7 +200,18 @@ pub fn exportData(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     const parsed_views = try std.json.parseFromSlice([]models.SurrealResponse(models.ExportSavedViews), req_alloc, views_result, .{ .ignore_unknown_fields = true });
     defer parsed_views.deinit();
 
+    const inbox_raw = try db.impl.exportNotifications(req_alloc, user_id);
+    defer req_alloc.free(inbox_raw);
+    const inbox = try std.json.parseFromSlice([]models.SurrealResponse(models.ExportNotification), req_alloc, inbox_raw, .{ .ignore_unknown_fields = true });
+    defer inbox.deinit();
+    const preference_raw = try db.impl.notificationPreferences(req_alloc, user_id, null, 0);
+    defer req_alloc.free(preference_raw);
+    const preference = try std.json.parseFromSlice([]models.SurrealResponse(models.NotificationPreferences), req_alloc, preference_raw, .{ .ignore_unknown_fields = true });
+    defer preference.deinit();
+    if (inbox.value.len != 1 or preference.value.len != 1 or preference.value[0].result.len != 1) return error.InvalidResponse;
     const export_doc = models.ExportDocument{
+        .notifications = inbox.value[0].result,
+        .notification_preferences = preference.value[0].result[0],
         .comments = blk: {
             const raw = try db.impl.exportTaskComments(req_alloc, user_id);
             const rows = try std.json.parseFromSliceLeaky([]models.SurrealResponse(models.TaskComment), req_alloc, raw, .{ .ignore_unknown_fields = true });

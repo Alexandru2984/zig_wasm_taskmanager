@@ -148,7 +148,9 @@ await check('account export contains accessible discussions and tombstones witho
 });
 await check('account deletion removes authored comments and defeats a late insertion',async()=>{
  const retained=await create(deleterace,'Delete author fixture');assert.equal(retained.status,201);
- await delayed('Delayed account delete',()=>create(deleterace,'Delayed account delete'),async()=>assert.equal((await api(deleterace,'/api/account','DELETE',{password})).status,200),64);
+ // Account cleanup scans retained discussion/mention state; keep the competing
+ // insertion delayed long enough to test the revocation-winning schedule.
+ await delayed('Delayed account delete',()=>create(deleterace,'Delayed account delete'),async()=>assert.equal((await api(deleterace,'/api/account','DELETE',{password})).status,200),256);
  assert.equal((await sql(`SELECT id FROM task_comments WHERE author_id=${deleterace.id};`)).length,0);assert.ok((await api(owner,thread)).data.items.some(c=>c.id===original.id));
 });
 await check('deleting a task author cleans comments on removed tasks but preserves other authors tasks',async()=>{

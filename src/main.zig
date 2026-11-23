@@ -17,6 +17,7 @@ const system_handler = @import("handlers/system.zig");
 const activity_handler = @import("handlers/activity.zig");
 const workspaces_handler = @import("handlers/workspaces.zig");
 const account_handler = @import("handlers/account.zig");
+const notifications_handler = @import("handlers/notifications.zig");
 const reminders = @import("services/reminders.zig");
 const email = @import("services/email.zig");
 
@@ -420,6 +421,11 @@ fn handleApi(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !vo
             return;
         }
         try profile_handler.changePassword(r, req_alloc);
+        return;
+    }
+
+    if (std.mem.eql(u8, path, "/api/notifications") or std.mem.startsWith(u8, path, "/api/notifications/") or std.mem.eql(u8, path, "/api/notification-preferences")) {
+        try notifications_handler.route(r, path, req_alloc);
         return;
     }
 

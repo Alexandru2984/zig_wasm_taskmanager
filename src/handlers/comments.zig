@@ -85,7 +85,7 @@ pub fn route(r: zap.Request, raw: []const u8, a: std.mem.Allocator) !void {
             try http.jsonError(r, 400, "Comment text, client ID and current membership are required");
             return;
         };
-        if (!validation.validKey(input.client_id) or !validation.validMembership(input.membership_id) or !validation.validBody(input.body)) {
+        if (!validation.validKey(input.client_id) or !validation.validMembership(input.membership_id) or !validation.validBody(input.body) or !validation.validMentions(input.mentions)) {
             try http.jsonError(r, 400, "Invalid comment: use nonblank text of at most 2,000 bytes and current membership");
             return;
         }
@@ -103,7 +103,7 @@ pub fn route(r: zap.Request, raw: []const u8, a: std.mem.Allocator) !void {
             try http.jsonError(r, 400, "Current membership is required");
             return;
         };
-        if (!validation.validMembership(input.membership_id) or (!deleting and (input.body == null or !validation.validBody(input.body.?)))) {
+        if (!validation.validMembership(input.membership_id) or (!deleting and (input.body == null or !validation.validBody(input.body.?) or !validation.validMentions(input.mentions orelse &.{})))) {
             try http.jsonError(r, 400, "Invalid comment text or membership");
             return;
         }

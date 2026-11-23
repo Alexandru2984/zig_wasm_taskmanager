@@ -182,6 +182,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "016_workspace_archive")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "017_saved_views")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "018_task_comments")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "019_mentions_inbox")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -439,6 +440,31 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         \\DEFINE INDEX IF NOT EXISTS comment_task_sequence ON task_comments FIELDS task_id, seq UNIQUE;
         \\DEFINE INDEX IF NOT EXISTS comment_workspace ON task_comments FIELDS workspace_id;
         \\DEFINE INDEX IF NOT EXISTS comment_author ON task_comments FIELDS author_id;
+    );
+
+    try runMigration(allocator, "019_mentions_inbox",
+        \\DEFINE FIELD IF NOT EXISTS mention_notifications ON users TYPE bool DEFAULT true;
+        \\DEFINE FIELD IF NOT EXISTS notification_preferences_version ON users TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS notification_sequence ON users TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS mentions ON task_comments TYPE array<object> DEFAULT [] ASSERT array::len($value) <= 5;
+        \\DEFINE FIELD IF NOT EXISTS mentions.*.user_id ON task_comments TYPE record<users>;
+        \\DEFINE FIELD IF NOT EXISTS mentions.*.name ON task_comments TYPE string ASSERT bytes::len(<bytes>$value) <= 480;
+        \\DEFINE FIELD IF NOT EXISTS mention_history ON task_comments TYPE array<record<users>> DEFAULT [] ASSERT array::len($value) <= 5;
+        \\DEFINE FIELD IF NOT EXISTS mention_slots ON task_comments TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 5;
+        \\DEFINE TABLE IF NOT EXISTS mention_notifications SCHEMAFULL;
+        \\DEFINE FIELD IF NOT EXISTS recipient_id ON mention_notifications TYPE record<users>;
+        \\DEFINE FIELD IF NOT EXISTS recipient_membership_id ON mention_notifications TYPE record<workspace_members>;
+        \\DEFINE FIELD IF NOT EXISTS workspace_id ON mention_notifications TYPE record<workspaces>;
+        \\DEFINE FIELD IF NOT EXISTS task_id ON mention_notifications TYPE record<tasks>;
+        \\DEFINE FIELD IF NOT EXISTS comment_id ON mention_notifications TYPE record<task_comments>;
+        \\DEFINE FIELD IF NOT EXISTS seq ON mention_notifications TYPE int ASSERT $value > 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS version ON mention_notifications TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS read ON mention_notifications TYPE bool DEFAULT false;
+        \\DEFINE FIELD IF NOT EXISTS dismissed ON mention_notifications TYPE bool DEFAULT false;
+        \\DEFINE FIELD IF NOT EXISTS created_at ON mention_notifications TYPE datetime;
+        \\DEFINE INDEX IF NOT EXISTS notification_recipient_sequence ON mention_notifications FIELDS recipient_id, seq UNIQUE;
+        \\DEFINE INDEX IF NOT EXISTS notification_identity ON mention_notifications FIELDS comment_id, recipient_id, recipient_membership_id UNIQUE;
+        \\DEFINE INDEX IF NOT EXISTS notification_workspace ON mention_notifications FIELDS workspace_id;
     );
 
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
@@ -1087,6 +1113,10 @@ pub fn removeWorkspaceMember(allocator: std.mem.Allocator, actor_id: []const u8,
     return queryWithVars(allocator, "BEGIN TRANSACTION;\n" ++ adminFence ++
         \\LET $deleted = (DELETE workspace_members WHERE workspace_id = $workspace_id AND user_id = $user_id AND role != "owner" RETURN BEFORE);
         \\IF array::len($deleted) > 0 {
+        \\    LET $removed_alerts = (SELECT VALUE id FROM mention_notifications WHERE workspace_id = $workspace_id AND recipient_id = $user_id);
+        \\    DELETE $removed_alerts;
+        \\    LET $mention_comments = (SELECT VALUE id FROM task_comments WHERE workspace_id = $workspace_id AND $user_id IN mentions.user_id);
+        \\    UPDATE $mention_comments SET mentions = mentions.filter(|$m| $m.user_id != $user_id), version += 1, updated_at = time::now();
         \\    DELETE saved_view_sets WHERE workspace_id = $workspace_id AND owner_id = $user_id;
         \\    UPDATE tasks SET assignee_id = NONE, version = (version ?? 0) + 1 WHERE workspace_id = $workspace_id AND assignee_id = $user_id;
         \\    DELETE workspace_invites WHERE workspace_id = $workspace_id AND invited_by = $user_id AND accepted_at = NONE;
@@ -1118,7 +1148,7 @@ pub fn deleteWorkspaceInviteScoped(allocator: std.mem.Allocator, actor_id: []con
 
 // ============== TASK DISCUSSIONS ==============
 
-const commentFields = "id, task_id, workspace_id, author_id, author_name, body, seq, version, created_at, updated_at, deleted_at";
+const commentFields = "id, task_id, workspace_id, author_id, author_name, body, mentions, mention_slots, seq, version, created_at, updated_at, deleted_at";
 const commentReadScope =
     \\LET $task = (SELECT * FROM ONLY $record_id);
     \\IF $task = NONE { THROW "APP_NOT_FOUND"; };
@@ -1145,29 +1175,66 @@ pub fn getCommentThread(a: std.mem.Allocator, actor: []const u8, task: []const u
     , .{ .actor_id = rec(actor), .record_id = rec(task), .after = after, .single = comment != null, .comment_id = rec(comment orelse "task_comments:unset") });
 }
 
+// All recipient IDs originate in a bounded, typed request, then become record
+// values through the normal escaped binder. Validate recipients inside the same
+// workspace fence as membership removal; never trust client display names.
+const mentionSelection =
+    \\IF array::len($mention_ids) > 5 OR $actor_id IN $mention_ids { THROW "APP_INVALID"; };
+    \\LET $targets = (SELECT user_id, user_id.name AS name FROM workspace_members WHERE workspace_id = $workspace_id AND user_id IN $mention_ids AND role INSIDE ["owner", "admin", "member", "viewer"]);
+    \\IF array::len($targets) != array::len($mention_ids) { THROW "APP_INVALID"; };
+++ "\n";
+const deliverMentions =
+    \\FOR $target IN $notify_ids {
+    \\    LET $recipient_membership = (SELECT VALUE id FROM workspace_members WHERE user_id = $target AND workspace_id = $workspace_id)[0];
+    \\    LET $recipient = (UPDATE ONLY $target SET security_revision = (security_revision ?? 0) + 1 RETURN AFTER);
+    \\    IF $recipient = NONE { THROW "APP_INVALID"; };
+    \\    IF $recipient.mention_notifications ?? true {
+    \\        IF ($recipient.notification_sequence ?? 0) >= 9007199254740991 { THROW "APP_COMMENT_QUOTA"; };
+    \\        LET $notification_seq = (UPDATE ONLY $target SET notification_sequence = (notification_sequence ?? 0) + 1 RETURN AFTER).notification_sequence;
+    \\        CREATE mention_notifications SET recipient_id = $target, recipient_membership_id = $recipient_membership, workspace_id = $workspace_id, task_id = $record_id, comment_id = $comment_id, seq = $notification_seq, read = false, dismissed = false, version = 0, created_at = time::now();
+    \\        LET $overflow = (SELECT id, seq FROM mention_notifications WHERE recipient_id = $target ORDER BY seq DESC START 500);
+    \\        DELETE $overflow.id;
+    \\    };
+    \\};
+++ "\n";
+
 pub fn createTaskComment(a: std.mem.Allocator, actor: []const u8, task: []const u8, input: models.CreateCommentRequest) ![]u8 {
     const id = try std.fmt.allocPrint(a, "task_comments:{s}", .{input.client_id});
     defer a.free(id);
-    const digest = hashTokenHex(input.body);
+    // Empty selections keep the 018 retry hash. Nonempty selections have a
+    // canonical, length-delimited JSON fingerprint independent of picker order.
+    const sorted = try a.dupe([]const u8, input.mentions);
+    defer a.free(sorted);
+    std.mem.sort([]const u8, sorted, {}, struct {
+        fn less(_: void, x: []const u8, y: []const u8) bool {
+            return std.mem.lessThan(u8, x, y);
+        }
+    }.less);
+    const fingerprint = try std.json.Stringify.valueAlloc(a, .{ input.body, sorted }, .{});
+    defer a.free(fingerprint);
+    const digest = hashTokenHex(if (sorted.len == 0) input.body else fingerprint);
     return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ commentWriteScope ++
         \\LET $existing = (SELECT * FROM ONLY $comment_id);
         \\IF $existing != NONE {
         \\    IF $existing.task_id != $record_id OR $existing.workspace_id != $workspace_id OR $existing.author_id != $actor_id OR $existing.membership_id != $expected_membership OR $existing.deleted_at != NONE OR $existing.create_hash != $create_hash { THROW "APP_CONFLICT"; };
         \\} ELSE {
+        \\    LET $mention_ids = $selected.map(|$id| type::record($id));
+    ++ "\n" ++ mentionSelection ++
         \\    LET $task_count = (SELECT count() FROM task_comments WHERE task_id = $record_id GROUP ALL TIMEOUT 2s)[0].count ?? 0;
         \\    LET $workspace_count = (SELECT count() FROM task_comments WHERE workspace_id = $workspace_id GROUP ALL TIMEOUT 2s)[0].count ?? 0;
         \\    IF $task_count >= 100 OR $workspace_count >= 5000 { THROW "APP_COMMENT_QUOTA"; };
         \\    IF ($before.comment_sequence ?? 0) >= 9007199254740991 { THROW "APP_COMMENT_QUOTA"; };
         \\    LET $sequence = (UPDATE ONLY $record_id SET comment_sequence = (comment_sequence ?? 0) + 1 RETURN AFTER).comment_sequence;
-        \\    CREATE $comment_id SET task_id = $record_id, workspace_id = $workspace_id, author_id = $actor_id, author_name = $actor[0].name, membership_id = $expected_membership, create_hash = $create_hash, body = $body, seq = $sequence, version = 0, created_at = time::now();
-        \\};
-    ++ "\nSELECT " ++ commentFields ++ " FROM task_comments WHERE id = $comment_id;\nCOMMIT TRANSACTION;", .{
+        \\    CREATE $comment_id SET task_id = $record_id, workspace_id = $workspace_id, author_id = $actor_id, author_name = $actor[0].name, membership_id = $expected_membership, create_hash = $create_hash, body = $body, seq = $sequence, version = 0, created_at = time::now(), mentions = $targets, mention_history = $mention_ids, mention_slots = array::len($mention_ids);
+        \\    LET $notify_ids = $mention_ids;
+    ++ "\n" ++ deliverMentions ++ "};\nSELECT " ++ commentFields ++ " FROM task_comments WHERE id = $comment_id;\nCOMMIT TRANSACTION;", .{
         .actor_id = rec(actor),
         .record_id = rec(task),
         .expected_membership = rec(input.membership_id),
         .comment_id = rec(id),
         .body = input.body,
         .create_hash = @as([]const u8, &digest),
+        .selected = input.mentions,
     });
 }
 
@@ -1178,9 +1245,22 @@ pub fn changeTaskComment(a: std.mem.Allocator, actor: []const u8, task: []const 
         \\IF $comment.author_id != $actor_id AND !($deleting AND $role INSIDE ["owner", "admin"]) { THROW "APP_FORBIDDEN"; };
         \\IF $comment.version != $expected_version { THROW "APP_STALE_TASK"; };
         \\IF $deleting {
-        \\    IF $comment.deleted_at = NONE { UPDATE $comment_id SET body = "", create_hash = "", deleted_at = time::now(), updated_at = time::now(), version += 1; };
+        \\    IF $comment.deleted_at = NONE { UPDATE $comment_id SET body = "", create_hash = "", mentions = [], mention_history = [], deleted_at = time::now(), updated_at = time::now(), version += 1; };
+        \\    LET $removed_notifications = (SELECT VALUE id FROM mention_notifications WHERE comment_id = $comment_id);
+        \\    DELETE $removed_notifications;
         \\} ELSE {
         \\    IF $comment.deleted_at != NONE { THROW "APP_CONFLICT"; };
+        \\    IF $has_selection {
+        \\        LET $mention_ids = $selected.map(|$id| type::record($id));
+    ++ "\n" ++ mentionSelection ++
+        \\        LET $history = $comment.mention_history ?? [];
+        \\        LET $notify_ids = $mention_ids.filter(|$id| $id NOT IN $history);
+        \\        IF ($comment.mention_slots ?? 0) + array::len($notify_ids) > 5 { THROW "APP_COMMENT_QUOTA"; };
+        \\        LET $withdrawn = (SELECT VALUE id FROM mention_notifications WHERE comment_id = $comment_id AND recipient_id NOT IN $mention_ids);
+        \\        DELETE $withdrawn;
+        \\        UPDATE $comment_id SET mentions = $targets, mention_history = array::union($history, $notify_ids), mention_slots = (mention_slots ?? 0) + array::len($notify_ids);
+    ++ "\n" ++ deliverMentions ++
+        \\    };
         \\    UPDATE $comment_id SET body = $body, updated_at = time::now(), version += 1;
         \\};
     ++ "\nSELECT " ++ commentFields ++ " FROM task_comments WHERE id = $comment_id;\nCOMMIT TRANSACTION;", .{
@@ -1191,7 +1271,68 @@ pub fn changeTaskComment(a: std.mem.Allocator, actor: []const u8, task: []const 
         .body = input.body orelse "",
         .expected_version = version,
         .deleting = deleting,
+        .has_selection = input.mentions != null,
+        .selected = input.mentions orelse &.{},
     });
+}
+
+// Resolve private payloads only after current membership and every reference
+// agree. Original membership identity prevents remove/rejoin resurrection.
+const notificationVisible =
+    \\LET $visible = (SELECT VALUE id FROM mention_notifications WHERE recipient_id = $actor_id AND dismissed = false
+    \\    AND recipient_membership_id IN (SELECT VALUE id FROM workspace_members WHERE user_id = $actor_id AND role INSIDE ["owner", "admin", "member", "viewer"])
+    \\    AND recipient_membership_id.workspace_id = workspace_id AND record::exists(workspace_id)
+    \\    AND task_id.workspace_id = workspace_id AND record::exists(task_id) AND task_id.deleted_at = NONE
+    \\    AND comment_id.workspace_id = workspace_id AND comment_id.task_id = task_id AND record::exists(comment_id)
+    \\    AND comment_id.deleted_at = NONE AND $actor_id IN comment_id.mentions.user_id);
+++ "\n";
+const notificationFields = "id, task_id, workspace_id, comment_id, task_id.title AS task_title, workspace_id.name AS workspace_name, comment_id.author_name AS author_name, seq, version, read, created_at";
+const notificationWriteFence = actorFence ++
+    \\LET $inbox_workspaces = (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $actor_id);
+    \\UPDATE workspaces SET security_revision = (security_revision ?? 0) + 1 WHERE id IN $inbox_workspaces;
+++ "\n";
+
+pub fn getNotifications(a: std.mem.Allocator, actor: []const u8, before: i64, summary: bool) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ notificationVisible ++
+        "LET $items = (SELECT " ++ notificationFields ++ " FROM $visible WHERE !$summary AND seq < $before ORDER BY seq DESC LIMIT 26);\n" ++
+        \\LET $unread = (SELECT count() FROM $visible WHERE read = false GROUP ALL)[0].count ?? 0;
+        \\LET $sequence = (SELECT VALUE notification_sequence FROM ONLY $actor_id) ?? 0;
+        \\RETURN [{items: $items, unread: $unread, total: array::len($visible), through_seq: $sequence}];
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .before = before, .summary = summary });
+}
+
+pub fn changeNotification(a: std.mem.Allocator, actor: []const u8, id: []const u8, version: i64, read: ?bool, dismissed: ?bool) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ notificationWriteFence ++ notificationVisible ++
+        \\IF $notification_id NOT IN $visible { THROW "APP_NOT_FOUND"; };
+        \\LET $notification = (SELECT * FROM ONLY $notification_id);
+        \\IF $notification.version != $expected_version { THROW "APP_STALE_TASK"; };
+        \\UPDATE $notification_id SET read = $set_read ?? read, dismissed = $set_dismissed ?? dismissed, version += 1;
+    ++ "\nSELECT " ++ notificationFields ++ " FROM $notification_id;\nCOMMIT TRANSACTION;", .{ .actor_id = rec(actor), .notification_id = rec(id), .expected_version = version, .set_read = read, .set_dismissed = dismissed });
+}
+
+pub fn readAllNotifications(a: std.mem.Allocator, actor: []const u8, cutoff: i64) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ notificationWriteFence ++ notificationVisible ++
+        \\UPDATE $visible SET read = true, version += 1 WHERE read = false AND seq <= $cutoff;
+        \\RETURN [{status: "success"}];
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .cutoff = cutoff });
+}
+
+pub fn notificationPreferences(a: std.mem.Allocator, actor: []const u8, mentions: ?bool, version: i64) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\nIF $set_mentions != NONE {\n" ++ actorFence ++
+        \\    IF ($actor[0].notification_preferences_version ?? 0) != $expected_version { THROW "APP_STALE_TASK"; };
+        \\    UPDATE $actor_id SET mention_notifications = $set_mentions, notification_preferences_version = (notification_preferences_version ?? 0) + 1;
+        \\};
+        \\SELECT mention_notifications ?? true AS mentions, notification_preferences_version ?? 0 AS version FROM $actor_id;
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .set_mentions = mentions, .expected_version = version });
+}
+
+pub fn exportNotifications(a: std.mem.Allocator, actor: []const u8) ![]u8 {
+    // Export retained personal state (including dismissal), without dereferencing
+    // titles or messages that may no longer be accessible to the account.
+    return queryWithVars(a, "SELECT id, task_id, workspace_id, comment_id, seq, version, read, dismissed, created_at FROM mention_notifications WHERE recipient_id = $actor_id ORDER BY seq DESC;", .{ .actor_id = rec(actor) });
 }
 
 pub fn exportTaskComments(a: std.mem.Allocator, user: []const u8) ![]u8 {
@@ -1741,10 +1882,16 @@ pub fn deleteUserAccount(allocator: std.mem.Allocator, user_id: []const u8, expe
         \\    OR id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $record_id)
         \\    OR id IN (SELECT VALUE workspace_id FROM tasks WHERE assignee_id = $record_id OR parent_id IN $removed_tasks OR user_id = $record_id)
         \\    OR id IN (SELECT VALUE workspace_id FROM workspace_invites WHERE invited_by = $record_id)
-        \\    OR id IN (SELECT VALUE workspace_id FROM task_comments WHERE author_id = $record_id);
+        \\    OR id IN (SELECT VALUE workspace_id FROM task_comments WHERE author_id = $record_id OR $record_id IN mention_history OR $record_id IN mentions.user_id);
         \\UPDATE tasks SET assignee_id = NONE, version = (version ?? 0) + 1 WHERE assignee_id = $record_id;
         \\UPDATE tasks SET parent_id = NONE, version = (version ?? 0) + 1 WHERE parent_id IN $removed_tasks;
         \\LET $removed_comments = (SELECT VALUE id FROM task_comments WHERE author_id = $record_id OR task_id IN $removed_tasks OR workspace_id IN $owned);
+        \\LET $removed_alerts = (SELECT VALUE id FROM mention_notifications WHERE recipient_id = $record_id OR comment_id IN $removed_comments OR task_id IN $removed_tasks OR workspace_id IN $owned);
+        \\DELETE $removed_alerts;
+        \\LET $mentioned_comments = (SELECT VALUE id FROM task_comments WHERE $record_id IN mentions.user_id);
+        \\UPDATE $mentioned_comments SET mentions = mentions.filter(|$m| $m.user_id != $record_id), version += 1, updated_at = time::now();
+        \\LET $history_comments = (SELECT VALUE id FROM task_comments WHERE $record_id IN mention_history);
+        \\UPDATE $history_comments SET mention_history = mention_history.filter(|$id| $id != $record_id);
         \\DELETE $removed_comments;
         \\DELETE tasks WHERE user_id = $record_id OR workspace_id IN $owned;
         \\DELETE workspace_invites WHERE invited_by = $record_id OR workspace_id IN $owned;
