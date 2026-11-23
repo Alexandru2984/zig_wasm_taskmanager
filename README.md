@@ -35,6 +35,11 @@ systemd-sandboxed VPS deployment.
   Guest views stay local; teammates do not receive your search text.
 - Subtasks, which are ordinary tasks with a parent, so they inherit editing,
   tags, due dates and the workspace permission model.
+- [Task discussions](docs/TASK-COMMENTS.md) from list, Kanban and subtasks:
+  plaintext comments, author edits, author/admin moderation, conditional
+  revisions, retry-safe posting, bounded pages and retained quotas. Viewers
+  and archived workspaces are read-only; drafts/conflicts stay in memory and
+  are cleared on logout. Comment posting sends no email notifications.
 - Recurring tasks (daily, weekly, monthly); completing one creates the next.
 - Selection mode with bulk complete, reopen and delete.
 - Workspace task trash and real Undo preserving original task/subtask IDs and
@@ -159,6 +164,8 @@ npm ci
 node scripts/mail_ops_test.mjs
 RUN_MAIN_VIEW=1 RUN_SECURITY=1 RUN_TRASH=1 RUN_PAGINATION=1 RUN_VERSIONS=1 RUN_SEARCH=1 RUN_QUOTAS=1 RUN_UI=1 RUN_OUTBOX=1 ./scripts/integration_test.sh # isolated full suite
 RUN_CAPACITY=1 ./scripts/integration_test.sh # password admission, body size, static containment
+RUN_COMMENTS=1 RUN_COMMENTS_UI=1 ./scripts/integration_test.sh # discussion API, lifecycle and browser
+node scripts/schema_guard_test.mjs # refuse older portable families before mutation
 ```
 
 CI covers formatting/unit, API, browser and portable Docker installation tests.

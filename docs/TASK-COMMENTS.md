@@ -96,3 +96,32 @@ this rehearsal; production promotion is recorded separately below.
 
 Transaction reference:
 [SurrealDB transactions](https://surrealdb.com/docs/learn/querying/concepts-and-guides/transactions).
+
+## Browser behavior
+
+The discussion button is present for signed-in workspace task cards in list,
+Kanban and loaded subtasks, including viewers and archived spaces. The dialog
+uses one 25-row page, native text fields, focus trapping/Escape and explicit
+Refresh; it does not pretend to provide live push updates. Posting walks at
+most four bounded pages to show the newest retained comment.
+
+Pending writes disable controls. A failed/ambiguous write keeps the draft and
+locks another mutation until an explicit refresh reads the original identity.
+A committed but timed-out POST is acknowledged by GET without another POST.
+Conflicting edits show the current text and require a choice, followed by Save;
+neither choice saves automatically. A removed comment can only become a new
+post after the user explicitly keeps its draft as a new comment and submits it.
+
+Drafts are held in memory, never localStorage/sessionStorage. Closing a dirty
+discussion or switching workspace asks before discarding text. Logout/account
+changes force private cleanup; delayed reads/writes cannot repopulate another
+workspace/account. Denied reads clear the private discussion; transient errors
+clear stale rows and keep the draft with a retry state. Author text and labels
+are inserted with textContent, including HTML-shaped strings.
+
+All 17 dedicated browser scenarios pass against the real isolated API,
+including two-device revisions, committed-but-lost responses, malformed success,
+moderation during editing, denied/late reads, workspace switches, archive,
+Kanban/subtask access and guest exclusion. Discussion layouts were checked at
+320/390/768/1440px in light/dark, with 44px controls. These are Chromium/touch
+emulation checks, not physical-device acceptance.

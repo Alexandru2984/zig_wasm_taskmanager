@@ -140,7 +140,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     const pendingKey = `${requestUser?.id}:${taskId}`;
     if (conditional && pendingTaskWrites.has(pendingKey)) return { ok: false, status: 409, data: { busy: true, error: 'This task already has an update in progress.' } };
     // Do not publish an older multi-page read over an in-flight local write.
-    const taskWrite = method !== 'GET' && !['/api/tasks/search', '/api/tasks/view'].includes(path) && /^\/api\/(tasks|trash)(\/|$)/.test(path);
+    const taskWrite = method !== 'GET' && !['/api/tasks/search', '/api/tasks/view'].includes(path) && !/\/comments(?:\/|$)/.test(path) && /^\/api\/(tasks|trash)(\/|$)/.test(path);
     if (taskWrite) {
         mainView.childAbort?.abort(); mainView.childAbort = null; mainView.childGeneration++;
         if (mainView.child?.busy) { mainView.child.busy = false; mainView.child.error = true; }
@@ -291,11 +291,13 @@ async function checkAuth() {
 }
 
 function showLoggedIn(user) {
+    if (state.user !== user) resetTaskComments();
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
     if (state.user !== user) resetTaskSearch(true);
     if (state.user?.id !== user.id) {
         resetComposer();
+        resetTaskComments();
         resetWorkspacePanel(true);
         cancelTaskLoad();
         taskDrafts.clear();
@@ -352,6 +354,7 @@ function renderVerifiedBadge(user) {
 
 function showLoggedOut() {
     resetComposer();
+    resetTaskComments();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -878,8 +881,9 @@ function renderWorkspaceBar() {
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
+    resetTaskComments();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -1513,6 +1517,7 @@ function renderTaskItem(task) {
 
     const actions = document.createElement('div');
     actions.className = 'task-actions';
+    if (isLoggedIn() && task.workspace_id) actions.append(taskCommentButton(task));
     if (canWrite()) {
         // Subtasks exist only for signed-in tasks: the offline store has no
         // notion of a parent, and pretending otherwise would lose them.
@@ -1549,6 +1554,7 @@ function renderSubtask(task) {
     if (canWrite()) {
         li.appendChild(iconButton('Delete subtask', '×', 'icon-btn btn-delete', { id: task.id, act: 'delete' }));
     }
+    if (isLoggedIn() && task.workspace_id) li.append(taskCommentButton(task));
     return li;
 }
 
@@ -1905,6 +1911,7 @@ function renderCard(task, status) {
     const progress = subtaskProgress(task.id);
     if (progress) meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
     if (meta.childElementCount) li.appendChild(meta);
+    if (isLoggedIn() && task.workspace_id) li.append(taskCommentButton(task));
 
     if (canWrite()) {
         const move = document.createElement('div');
@@ -3114,9 +3121,13 @@ function showModal(id) {
     (focusables[0] || modal.querySelector('.modal-content'))?.focus();
 }
 
-function hideModal(id) {
+function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
+    if (id === 'taskCommentsModal') {
+        if (!force && taskCommentsDirty() && !window.confirm('Discard the comment draft and close this discussion? A submitted request may still finish.')) return;
+        clearTaskComments();
+    }
     if (id === 'workspaceModal') resetWorkspacePanel();
     if (id === 'usageModal') resetUsage();
     if (id === 'taskSearchModal') {

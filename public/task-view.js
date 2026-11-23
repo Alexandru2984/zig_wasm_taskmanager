@@ -77,7 +77,7 @@ async function loadMainTasks(options = {}) {
     try {
         const result = await readMainPage(body, controller.signal);
         if (!current()) return false;
-        if ([403,404].includes(result.status)) { clearMainChildren(); mainView.data = null; state.tasks = []; taskDrafts.clear(); state.editingId = null; state.selection.clear(); resetWorkspacePanel(true); resetTrash(); resetUsage(true); }
+        if ([403,404].includes(result.status)) { clearMainChildren(); mainView.data = null; state.tasks = []; taskDrafts.clear(); state.editingId = null; state.selection.clear(); resetWorkspacePanel(true); resetTaskComments(); resetTrash(); resetUsage(true); }
         const data = result.data;
         if (!result.ok || !validMainPage(data) || (body.query.as_of && data.as_of !== body.query.as_of)) return false;
         // A refresh must not silently hide an editor whose row moved or was

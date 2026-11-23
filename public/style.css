@@ -666,6 +666,23 @@ select {
     white-space: normal;
 }
 
+/* Discussions stay bounded to one page, with readable plaintext on phones. */
+.comment-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; }
+.comment-toolbar p { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.comment-access, #taskCommentHint { color: var(--text-muted); font-size: .875rem; margin: .75rem 0; }
+.comment-list { display: grid; gap: .75rem; margin: 1rem 0; padding: 0; list-style: none; }
+.comment-item { padding: 1rem; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.comment-heading { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; font-size: .875rem; color: var(--text-muted); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .75rem 0; }
+.comment-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.comment-actions button, .comment-toolbar button, #taskCommentPages button { min-height: 44px; }
+.comment-form { display: grid; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.comment-form label { font-size: 1rem; font-weight: 600; }
+.comment-form textarea { display: block; width: 100%; min-width: 0; resize: vertical; }
+.comment-form[hidden], #taskCommentConflict[hidden], #taskCommentPages[hidden] { display: none; }
+#taskCommentsTask, #taskCommentConflictText { overflow-wrap: anywhere; }
+.task-actions { flex-wrap: wrap; }
+
 .task-date-field {
     flex: 1 1 12rem;
 }
