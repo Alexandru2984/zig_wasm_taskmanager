@@ -347,7 +347,36 @@ pub const ExportDocument = struct {
     activity: []const ActivityResponse,
     email_deliveries: []const MailDelivery = &.{},
     saved_views: []const ExportSavedViews = &.{},
+    comments: []const TaskComment = &.{},
 };
+
+pub const TaskComment = struct {
+    id: []const u8,
+    task_id: []const u8,
+    workspace_id: []const u8,
+    author_id: []const u8,
+    author_name: []const u8 = "Former teammate",
+    body: []const u8,
+    seq: i64,
+    version: i64,
+    created_at: []const u8,
+    updated_at: ?[]const u8 = null,
+    deleted_at: ?[]const u8 = null,
+    can_edit: bool = false,
+    can_delete: bool = false,
+};
+
+pub const CommentThread = struct {
+    task_id: []const u8,
+    membership_id: []const u8,
+    role: []const u8,
+    archived: bool,
+    retained: i64,
+    items: []TaskComment,
+};
+
+pub const CreateCommentRequest = struct { client_id: []const u8, membership_id: []const u8, body: []const u8 };
+pub const ChangeCommentRequest = struct { membership_id: []const u8, body: ?[]const u8 = null };
 
 // --- Common ---
 

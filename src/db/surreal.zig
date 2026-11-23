@@ -181,6 +181,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "015_task_versions")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "016_workspace_archive")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "017_saved_views")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "018_task_comments")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -418,6 +419,26 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         \\DEFINE FIELD IF NOT EXISTS version ON saved_view_sets TYPE int ASSERT $value >= 1 AND $value <= 9007199254740991;
         \\DEFINE FIELD IF NOT EXISTS items ON saved_view_sets TYPE array<object> FLEXIBLE ASSERT array::len($value) <= 12;
         \\DEFINE INDEX IF NOT EXISTS saved_views_owner_workspace ON saved_view_sets FIELDS owner_id, workspace_id UNIQUE;
+    );
+
+    try runMigration(allocator, "018_task_comments",
+        \\DEFINE FIELD IF NOT EXISTS comment_sequence ON tasks TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+        \\DEFINE TABLE IF NOT EXISTS task_comments SCHEMAFULL;
+        \\DEFINE FIELD IF NOT EXISTS task_id ON task_comments TYPE record<tasks>;
+        \\DEFINE FIELD IF NOT EXISTS workspace_id ON task_comments TYPE record<workspaces>;
+        \\DEFINE FIELD IF NOT EXISTS author_id ON task_comments TYPE record<users>;
+        \\DEFINE FIELD IF NOT EXISTS author_name ON task_comments TYPE string DEFAULT "Former teammate" ASSERT bytes::len(<bytes>$value) <= 480;
+        \\DEFINE FIELD IF NOT EXISTS membership_id ON task_comments TYPE record<workspace_members>;
+        \\DEFINE FIELD IF NOT EXISTS create_hash ON task_comments TYPE string;
+        \\DEFINE FIELD IF NOT EXISTS body ON task_comments TYPE string ASSERT bytes::len(<bytes>$value) <= 2000;
+        \\DEFINE FIELD IF NOT EXISTS seq ON task_comments TYPE int ASSERT $value > 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS version ON task_comments TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS created_at ON task_comments TYPE datetime;
+        \\DEFINE FIELD IF NOT EXISTS updated_at ON task_comments TYPE option<datetime>;
+        \\DEFINE FIELD IF NOT EXISTS deleted_at ON task_comments TYPE option<datetime>;
+        \\DEFINE INDEX IF NOT EXISTS comment_task_sequence ON task_comments FIELDS task_id, seq UNIQUE;
+        \\DEFINE INDEX IF NOT EXISTS comment_workspace ON task_comments FIELDS workspace_id;
+        \\DEFINE INDEX IF NOT EXISTS comment_author ON task_comments FIELDS author_id;
     );
 
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
@@ -1095,6 +1116,88 @@ pub fn deleteWorkspaceInviteScoped(allocator: std.mem.Allocator, actor_id: []con
     , .{ .actor_id = rec(actor_id), .invite_id = rec(invite_id), .workspace_id = rec(workspace_id) });
 }
 
+// ============== TASK DISCUSSIONS ==============
+
+const commentFields = "id, task_id, workspace_id, author_id, author_name, body, seq, version, created_at, updated_at, deleted_at";
+const commentReadScope =
+    \\LET $task = (SELECT * FROM ONLY $record_id);
+    \\IF $task = NONE { THROW "APP_NOT_FOUND"; };
+    \\LET $workspace_id = $task.workspace_id;
+    \\IF $workspace_id = NONE { THROW "APP_INVALID"; };
+    \\LET $membership = (SELECT id, role FROM workspace_members WHERE user_id = $actor_id AND workspace_id = $workspace_id AND role INSIDE ["owner", "admin", "member", "viewer"])[0];
+    \\IF $membership = NONE { THROW "APP_FORBIDDEN"; };
+    \\LET $scope = (SELECT * FROM ONLY $workspace_id);
+    \\IF $scope = NONE OR $task.deleted_at != NONE { THROW "APP_NOT_FOUND"; };
+++ "\n";
+const commentWriteScope = taskFence ++
+    \\IF $workspace_id = NONE { THROW "APP_INVALID"; };
+    \\LET $membership = (SELECT id, role FROM workspace_members WHERE user_id = $actor_id AND workspace_id = $workspace_id)[0];
+    \\IF $membership = NONE OR $membership.id != $expected_membership { THROW "APP_FORBIDDEN"; };
+    \\LET $role = $membership.role;
+++ "\n";
+
+pub fn getCommentThread(a: std.mem.Allocator, actor: []const u8, task: []const u8, after: i64, comment: ?[]const u8) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ commentReadScope ++
+        "LET $items = (SELECT " ++ commentFields ++ " FROM task_comments WHERE task_id = $record_id AND workspace_id = $workspace_id AND seq > $after AND (!$single OR id = $comment_id) ORDER BY seq ASC LIMIT 26);\n" ++
+        \\LET $count = (SELECT count() FROM task_comments WHERE task_id = $record_id AND workspace_id = $workspace_id GROUP ALL)[0].count ?? 0;
+        \\RETURN [{task_id: $record_id, membership_id: $membership.id, role: $membership.role, archived: $scope.archived ?? false, retained: $count, items: $items}];
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .record_id = rec(task), .after = after, .single = comment != null, .comment_id = rec(comment orelse "task_comments:unset") });
+}
+
+pub fn createTaskComment(a: std.mem.Allocator, actor: []const u8, task: []const u8, input: models.CreateCommentRequest) ![]u8 {
+    const id = try std.fmt.allocPrint(a, "task_comments:{s}", .{input.client_id});
+    defer a.free(id);
+    const digest = hashTokenHex(input.body);
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ commentWriteScope ++
+        \\LET $existing = (SELECT * FROM ONLY $comment_id);
+        \\IF $existing != NONE {
+        \\    IF $existing.task_id != $record_id OR $existing.workspace_id != $workspace_id OR $existing.author_id != $actor_id OR $existing.membership_id != $expected_membership OR $existing.deleted_at != NONE OR $existing.create_hash != $create_hash { THROW "APP_CONFLICT"; };
+        \\} ELSE {
+        \\    LET $task_count = (SELECT count() FROM task_comments WHERE task_id = $record_id GROUP ALL TIMEOUT 2s)[0].count ?? 0;
+        \\    LET $workspace_count = (SELECT count() FROM task_comments WHERE workspace_id = $workspace_id GROUP ALL TIMEOUT 2s)[0].count ?? 0;
+        \\    IF $task_count >= 100 OR $workspace_count >= 5000 { THROW "APP_COMMENT_QUOTA"; };
+        \\    IF ($before.comment_sequence ?? 0) >= 9007199254740991 { THROW "APP_COMMENT_QUOTA"; };
+        \\    LET $sequence = (UPDATE ONLY $record_id SET comment_sequence = (comment_sequence ?? 0) + 1 RETURN AFTER).comment_sequence;
+        \\    CREATE $comment_id SET task_id = $record_id, workspace_id = $workspace_id, author_id = $actor_id, author_name = $actor[0].name, membership_id = $expected_membership, create_hash = $create_hash, body = $body, seq = $sequence, version = 0, created_at = time::now();
+        \\};
+    ++ "\nSELECT " ++ commentFields ++ " FROM task_comments WHERE id = $comment_id;\nCOMMIT TRANSACTION;", .{
+        .actor_id = rec(actor),
+        .record_id = rec(task),
+        .expected_membership = rec(input.membership_id),
+        .comment_id = rec(id),
+        .body = input.body,
+        .create_hash = @as([]const u8, &digest),
+    });
+}
+
+pub fn changeTaskComment(a: std.mem.Allocator, actor: []const u8, task: []const u8, comment: []const u8, input: models.ChangeCommentRequest, version: i64, deleting: bool) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ commentWriteScope ++
+        \\LET $comment = (SELECT * FROM ONLY $comment_id);
+        \\IF $comment = NONE OR $comment.task_id != $record_id OR $comment.workspace_id != $workspace_id { THROW "APP_NOT_FOUND"; };
+        \\IF $comment.author_id != $actor_id AND !($deleting AND $role INSIDE ["owner", "admin"]) { THROW "APP_FORBIDDEN"; };
+        \\IF $comment.version != $expected_version { THROW "APP_STALE_TASK"; };
+        \\IF $deleting {
+        \\    IF $comment.deleted_at = NONE { UPDATE $comment_id SET body = "", create_hash = "", deleted_at = time::now(), updated_at = time::now(), version += 1; };
+        \\} ELSE {
+        \\    IF $comment.deleted_at != NONE { THROW "APP_CONFLICT"; };
+        \\    UPDATE $comment_id SET body = $body, updated_at = time::now(), version += 1;
+        \\};
+    ++ "\nSELECT " ++ commentFields ++ " FROM task_comments WHERE id = $comment_id;\nCOMMIT TRANSACTION;", .{
+        .actor_id = rec(actor),
+        .record_id = rec(task),
+        .expected_membership = rec(input.membership_id),
+        .comment_id = rec(comment),
+        .body = input.body orelse "",
+        .expected_version = version,
+        .deleting = deleting,
+    });
+}
+
+pub fn exportTaskComments(a: std.mem.Allocator, user: []const u8) ![]u8 {
+    return queryWithVars(a, "SELECT " ++ commentFields ++ " FROM task_comments WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user) AND record::exists(task_id) ORDER BY task_id, seq;", .{ .user = rec(user) });
+}
+
 // ============== TASK OPERATIONS ==============
 
 /// Everything needed to insert a task. Replaces the createTask /
@@ -1637,9 +1740,12 @@ pub fn deleteUserAccount(allocator: std.mem.Allocator, user_id: []const u8, expe
         \\UPDATE workspaces SET security_revision = (security_revision ?? 0) + 1 WHERE id IN $owned
         \\    OR id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $record_id)
         \\    OR id IN (SELECT VALUE workspace_id FROM tasks WHERE assignee_id = $record_id OR parent_id IN $removed_tasks OR user_id = $record_id)
-        \\    OR id IN (SELECT VALUE workspace_id FROM workspace_invites WHERE invited_by = $record_id);
+        \\    OR id IN (SELECT VALUE workspace_id FROM workspace_invites WHERE invited_by = $record_id)
+        \\    OR id IN (SELECT VALUE workspace_id FROM task_comments WHERE author_id = $record_id);
         \\UPDATE tasks SET assignee_id = NONE, version = (version ?? 0) + 1 WHERE assignee_id = $record_id;
         \\UPDATE tasks SET parent_id = NONE, version = (version ?? 0) + 1 WHERE parent_id IN $removed_tasks;
+        \\LET $removed_comments = (SELECT VALUE id FROM task_comments WHERE author_id = $record_id OR task_id IN $removed_tasks OR workspace_id IN $owned);
+        \\DELETE $removed_comments;
         \\DELETE tasks WHERE user_id = $record_id OR workspace_id IN $owned;
         \\DELETE workspace_invites WHERE invited_by = $record_id OR workspace_id IN $owned;
         \\DELETE saved_view_sets WHERE owner_id = $record_id OR workspace_id IN $owned;

@@ -84,6 +84,18 @@ Primary attacker capabilities:
 
 ## Availability budgets
 
+Task discussions require current workspace membership on each page. Mutations
+share actor/workspace fences with revocation, archive, trash and account
+deletion; author edits and author/admin removals require exact If-Match tags.
+Opaque client IDs reconcile identical creates without duplicate insertion.
+Plaintext bodies are limited to 2,000 UTF-8 bytes; retained quotas are 100 per
+task and 5,000 per workspace, including tombstones/trash. Removed bodies and
+request hashes are erased; account deletion removes authored/owned-task data.
+Comment text/drafts are not placed in URLs or persistent browser storage, and
+posting comments does not enqueue email. See [task discussions](docs/TASK-COMMENTS.md)
+for the schema-018 recovery boundary; older account-cleanup code is unsafe once
+discussion data exists.
+
 - Password workflows (signup, login including decoy verification, reset,
   password change, account deletion and ownership transfer) share a process
   admission budget: at most two at once, or one with two request threads.

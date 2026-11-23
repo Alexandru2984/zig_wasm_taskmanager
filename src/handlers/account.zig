@@ -201,6 +201,12 @@ pub fn exportData(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     defer parsed_views.deinit();
 
     const export_doc = models.ExportDocument{
+        .comments = blk: {
+            const raw = try db.impl.exportTaskComments(req_alloc, user_id);
+            const rows = try std.json.parseFromSliceLeaky([]models.SurrealResponse(models.TaskComment), req_alloc, raw, .{ .ignore_unknown_fields = true });
+            if (rows.len != 1) return error.InvalidResponse;
+            break :blk rows[0].result;
+        },
         .exported_at = std.time.timestamp(),
         .account = .{
             .id = user.id,

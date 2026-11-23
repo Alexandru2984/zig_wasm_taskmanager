@@ -13,6 +13,8 @@ no new emails and introduces no external data provider.
   Trashed task discussions are unavailable until the task is restored.
 - Comments contain 1–2,000 UTF-8 bytes of nonblank, valid text. No executable
   HTML, Markdown rendering, profile emails or credential fields are returned.
+  The author label is captured when posting; later profile changes do not
+  disclose a former member's current display name through older comments.
 - New comments carry an opaque client-generated ID plus the current membership
   record ID. Retrying the same submission reconciles that ID, never duplicates
   it; changing task/author/body or replaying an old membership is rejected.
@@ -63,6 +65,34 @@ older database over later writes. Preserve the larger guest WASM fields from
 the preceding release in any recovery frontend.
 
 Results and release evidence are appended only after execution.
+
+## API and migration verification
+
+66 unit tests, 37 smoke checks and 23 discussion API scenarios pass on temporary
+SurrealDB 3.2.4 with a database EDITOR serving process. Coverage includes role
+isolation, exact revisions, identity retries/concurrent duplicates, membership
+rejoin, Unicode/injection-shaped text, 25-row keysets, task/workspace quotas,
+storage failures and revocation/archive/trash/account-deletion races.
+
+An account-cleanup regression caught a retained foreign-authored comment on a
+removed task. Cleanup now selects all affected comment IDs and deletes that
+explicit set inside the same transaction. Both rollback and the successful
+cleanup path are covered; other authors' surviving child tasks retain their
+own discussion. Author labels are snapshots rather than profile dereferences.
+
+Nine portable-family refusal checks confirm that start/upgrade/rollback on
+015/016/017 state fail before a lock, state rewrite or deployment change.
+The full portable image/fresh-host workflow is not repeated in this VPS batch.
+
+A fresh protected local export is retained at
+`/var/backups/taskmanager/20261123-comments-promotion/pre-deploy.surql`
+(36,063 bytes, root:root 0600 in a 0700 directory). It was restored into a new
+authenticated loopback database. The normal restore helper verified original
+account/task/session counts. Running 018 twice preserved all 10 prior data
+tables (apart from the expected new task field), added exactly its migration
+marker, and left an empty comment table with all three indexes. Only the
+temporary database was removed. No live comment/schema write is implied by
+this rehearsal; production promotion is recorded separately below.
 
 Transaction reference:
 [SurrealDB transactions](https://surrealdb.com/docs/learn/querying/concepts-and-guides/transactions).

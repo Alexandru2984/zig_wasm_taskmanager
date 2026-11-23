@@ -1056,6 +1056,153 @@ paths:
                   $ref: "#/components/schemas/ActivityEvent"
         "401":
           description: Not authenticated
+  /api/tasks/{id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      summary: Read one bounded task discussion page
+      description: >-
+        Current membership is required for every page. Archived workspaces are
+        readable; trashed and legacy tasks are unavailable. At most 25 rows,
+        ordered by per-task sequence ascending; this is not a multi-page snapshot.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: after
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 9007199254740991, default: 0}
+      responses:
+        "200":
+          description: Current membership, role and one page of comments
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/CommentThread"}
+        "400": {description: Invalid path/cursor or legacy task}
+        "401": {description: Not authenticated}
+        "403": {description: Not a current workspace member}
+        "404": {description: Task unavailable or trashed}
+        "429": {description: Shared search/read budget exhausted}
+    post:
+      summary: Post an identity-bound, retry-safe plaintext comment
+      description: >-
+        Owner/admin/member only, active workspace and active task. The client_id
+        is 32 lowercase hex characters; the current membership_id is required.
+        An identical retry returns the existing identity. A changed payload,
+        foreign identity, old membership or removed comment cannot be replayed.
+        Retained limits are 100 comments/task and 5000/workspace including tombstones.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateComment"}
+      responses:
+        "201":
+          description: Created or reconciled comment; ETag contains its revision
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskComment"}
+        "400": {description: Invalid comment text or identifiers}
+        "401": {description: Not authenticated}
+        "403": {description: Missing CSRF, write role or current membership identity}
+        "404": {description: Task unavailable or trashed}
+        "409": {description: Identity collision, stale operation or transaction conflict; refresh before retrying}
+        "422": {description: Retained task/workspace comment quota reached}
+        "423": {description: Workspace archived}
+        "429": {description: Shared task-write budget exhausted}
+  /api/tasks/{id}/comments/{comment_id}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+      - name: comment_id
+        in: path
+        required: true
+        schema: {type: string, example: "task_comments:0123456789abcdef0123456789abcdef"}
+    get:
+      summary: Read an authorized comment and strong ETag for reconciliation
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: Current comment, including an empty-body tombstone when removed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskComment"}
+        "401": {description: Not authenticated}
+        "403": {description: Current workspace membership required}
+        "404": {description: Comment or active task unavailable}
+    put:
+      summary: Conditionally edit your own comment
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [membership_id, body]
+              properties:
+                membership_id: {type: string}
+                body: {type: string, minLength: 1, maxLength: 2000, description: Maximum 2000 UTF-8 bytes; nonblank plaintext}
+      responses:
+        "200":
+          description: Updated comment and revision ETag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskComment"}
+        "400": {description: Invalid text/path/precondition}
+        "401": {description: Not authenticated}
+        "403": {description: Only the current author with write membership may edit}
+        "404": {description: Comment/task unavailable}
+        "409": {description: Removed comment or transaction conflict; refresh before retrying}
+        "412": {description: Revision changed; retain draft and review current comment}
+        "423": {description: Workspace archived}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
+    delete:
+      summary: Conditionally erase a comment body and retain an identity tombstone
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [membership_id]
+              properties:
+                membership_id: {type: string}
+      responses:
+        "200":
+          description: Body/hash erased; tombstone still consumes retained quota
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskComment"}
+        "401": {description: Not authenticated}
+        "403": {description: Author or owner/admin with write membership required}
+        "404": {description: Comment/task unavailable}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "412": {description: Revision changed}
+        "423": {description: Workspace archived}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
 components:
   securitySchemes:
     cookieAuth:
@@ -1554,3 +1701,42 @@ components:
           nullable: true
         created_at:
           type: string
+
+    CreateComment:
+      type: object
+      required: [client_id, membership_id, body]
+      properties:
+        client_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        membership_id: {type: string, description: Membership identity returned by the current discussion read}
+        body: {type: string, minLength: 1, maxLength: 2000, description: Maximum 2000 UTF-8 bytes; nonblank plaintext}
+    TaskComment:
+      type: object
+      required: [id, task_id, workspace_id, author_id, author_name, body, seq, version, created_at, updated_at, deleted_at, can_edit, can_delete]
+      properties:
+        id: {type: string}
+        task_id: {type: string}
+        workspace_id: {type: string}
+        author_id: {type: string}
+        author_name: {type: string, description: Display-name snapshot captured when posted; never an email}
+        body: {type: string, maxLength: 2000, description: Empty after removal}
+        seq: {type: integer, minimum: 1, maximum: 9007199254740991}
+        version: {type: integer, minimum: 0, maximum: 9007199254740991}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, nullable: true}
+        deleted_at: {type: string, format: date-time, nullable: true}
+        can_edit: {type: boolean, description: Current read-time permission; server checks every write again}
+        can_delete: {type: boolean}
+    CommentThread:
+      type: object
+      required: [task_id, membership_id, role, archived, retained, items, next_cursor]
+      properties:
+        task_id: {type: string}
+        membership_id: {type: string}
+        role: {type: string, enum: [owner, admin, member, viewer]}
+        archived: {type: boolean}
+        retained: {type: integer, minimum: 0, description: Retained count including removed comments}
+        next_cursor: {type: integer, nullable: true, minimum: 1, maximum: 9007199254740991}
+        items:
+          type: array
+          maxItems: 25
+          items: {$ref: "#/components/schemas/TaskComment"}

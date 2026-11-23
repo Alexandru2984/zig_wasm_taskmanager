@@ -33,6 +33,7 @@ test {
     _ = @import("util/task_quota.zig");
     _ = @import("util/task_view.zig");
     _ = @import("util/saved_views.zig");
+    _ = @import("util/task_comments.zig");
     _ = @import("db/http_client.zig");
     _ = @import("services/auth.zig");
     _ = @import("services/mail_payload.zig");
@@ -699,6 +700,10 @@ fn handleApi(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !vo
         try tasks_handler.searchTasks(r, req_alloc);
     } else if (std.mem.startsWith(u8, path, "/api/tasks/")) {
         const raw_task_id = path["/api/tasks/".len..];
+        if (std.mem.indexOf(u8, raw_task_id, "/comments") != null) {
+            try @import("handlers/comments.zig").route(r, raw_task_id, req_alloc);
+            return;
+        }
         if (raw_task_id.len == 0) {
             r.setStatus(.bad_request);
             try r.sendBody("{\"error\": \"Invalid ID\"}");
