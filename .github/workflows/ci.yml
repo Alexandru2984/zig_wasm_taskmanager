@@ -79,8 +79,12 @@ jobs:
       - name: Private mail operation tests
         run: node scripts/mail_ops_test.mjs
 
+      - name: Refuse incompatible installation schemas
+        run: node scripts/schema_guard_test.mjs
+
       - name: Integration test
         env:
+          RUN_COMMENTS: '1'
           RUN_SECURITY: '1'
           RUN_TEAM: '1'
           RUN_OWNERSHIP: '1'
@@ -122,6 +126,7 @@ jobs:
 
       - name: Browser tests
         env:
+          RUN_COMMENTS_UI: '1'
           RUN_UI: '1'
           RUN_TEAM: '1'
           RUN_OWNERSHIP: '1'
