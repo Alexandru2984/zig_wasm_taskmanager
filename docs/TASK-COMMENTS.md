@@ -129,3 +129,65 @@ emulation checks, not physical-device acceptance.
 Discussion conflict markup uses dedicated classes rather than the task editor's
 selectors. The 17 discussion browser scenarios and all 18 task-version/two-tab
 regressions pass with both conflict interfaces present in the same document.
+
+## Regression and production evidence — 2026-11-23
+
+The broad isolated run passed discussion API 23, discussion browser 17, smoke
+37, main view 16, team 21, ownership 25, saved views 31, archive 23, security
+38, capacity/static boundary 11, trash 15 and pagination 16. It then caught the
+conflict-selector collision. After separating the new component's classes,
+the affected/unexecuted suites were run again: discussion browser 17, task
+versions 18, search 19, general browser 91, quotas 17 and durable email 20,
+plus smoke 37, all passed with exit 0. No existing tests were weakened.
+66 unit tests and the 9 portable-family refusal checks also passed.
+
+The CI integration job now includes discussion API and schema refusal tests;
+the browser job includes discussion scenarios. YAML/paths/flags are validated
+locally. No remote CI execution or image/fresh-host acceptance is claimed.
+Node syntax, Zig formatting, OpenAPI YAML/internal references, asset stamps
+and diff whitespace checks passed. Screenshots use synthetic isolated data.
+
+Commits: `f1b9ba3` contract/review, `f0ea760` API/schema/lifecycle, `809535b`
+dialog, `7fe6fe0` component isolation, `76aff1b` CI coverage. Existing Git
+identity is retained with no coauthor or additional attribution.
+
+A second fresh private export, `pre-migration.surql`, and a root-only migration
+log are retained beside the earlier export under
+`/var/backups/taskmanager/20261123-comments-promotion/`. Live 018 migration ran
+with administrator configuration in migrate-only mode, no listener/email/
+reminder worker. The prior public service stayed ready during migration.
+The scoped runtime reads its 018 marker and an empty comment table, and root
+administrative access remains denied. No production account was used for a
+comment mutation test.
+
+Immutable release `/opt/taskmanager/releases/20261123-7fe6fe0` is active as of
+2026-11-23 13:58:32 UTC. Executable SHA-256:
+`3b1dcdafd25ab7c56b702a8372a08976d9c22e23cd1bd27f9aebaa035e3696d5`.
+Canaries on 9331/9332 used the dedicated identity, disabled mail/reminder
+workers and runtime migrations, and a read-only sandbox. Both passed readiness,
+private task/discussion 401/no-store, CSP, exact assets, guest WASM with
+5,000-byte Unicode notes, phone overflow and zero API mutations/exceptions.
+The primary canary could read runtime config but could not read the admin
+config/Docker socket or modify its executable. Both had zero restart loops and
+were stopped after verification.
+
+Recovery `/opt/taskmanager/releases/20261123-809535b-recovery` retains the
+018-aware executable/library and the preceding larger-WASM public frontend.
+It is a verified UI recovery, not a backend rollback or a comment-API kill
+switch: already loaded clients can still use the API. Backend faults require
+an 018-aware fix-forward. The pre-comments backend must not be promoted after
+discussion writes, and a stale DB export must not replace later user data.
+
+After atomic promotion/restart, local and public readiness are 200. Public
+HTML contains the new discussion UI; all seven JS/CSS/WASM assets match their
+stamped local hashes through Cloudflare. Unauthenticated task/discussion reads
+return 401/no-store; CSP/HSTS/nosniff/frame denial remain present. The service
+is active/running as taskmanager with zero automatic restarts and its sandbox
+retained. Nginx, Cloudflare routing and database image were not changed.
+
+Operational walkthrough: denied membership/read clears the panel; a lost POST
+response is reconciled by the fixed identity; moderation erases text but keeps
+the anti-replay tombstone; account cleanup rolls back on failure and removes
+all affected discussions on success; recovery preserves 018 lifecycle hooks
+and longer guest data. Alert delivery/MTTD and off-host recovery remain the
+existing, explicitly unverified/deferred operational work.
