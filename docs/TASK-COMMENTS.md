@@ -125,3 +125,7 @@ moderation during editing, denied/late reads, workspace switches, archive,
 Kanban/subtask access and guest exclusion. Discussion layouts were checked at
 320/390/768/1440px in light/dark, with 44px controls. These are Chromium/touch
 emulation checks, not physical-device acceptance.
+
+Discussion conflict markup uses dedicated classes rather than the task editor's
+selectors. The 17 discussion browser scenarios and all 18 task-version/two-tab
+regressions pass with both conflict interfaces present in the same document.
