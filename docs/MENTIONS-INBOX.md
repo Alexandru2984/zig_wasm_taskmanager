@@ -111,3 +111,36 @@ this rehearsal. An earlier 2026-11-23 rehearsal also passed.
 Rehearsed ReleaseSafe executable SHA256:
 `86208c9d8f6d83b5a3983d51efae66ef1584cadd6ef0b3a6704e2198b6f61b35`.
 Guest WASM remains `415841ca46f4384c9254fc5fc9ea7c1ee54ac87e6d9cbde3feeeb9d790a12de9`.
+
+## Production promotion — 2026-11-24
+
+At 11:03:44 UTC, `/opt/taskmanager/current` was atomically switched to
+`/opt/taskmanager/releases/20261124-6587191` and the service restarted.
+The exact rehearsed ReleaseSafe executable is active. Files are root-owned and
+immutable to the service account; `.env` remains a symlink to the private runtime
+configuration. Administrative credentials are absent from release files/arguments.
+
+A second fresh 38,036-byte export (`pre-migration.surql`) and private migration
+log are retained beside the rehearsal export (root:root 0600). Migration 019
+completed before promotion. The database-scoped runtime authenticated successfully
+and was denied root administration.
+
+Restricted candidate/recovery canaries passed readiness, unauthenticated API
+refusal/no-store, security headers and exact asset checks. Within each service
+mount namespace, the runtime identity could read its runtime config but could
+not read the administrator config/Docker socket or write the executable.
+Read-only guest Chromium checks passed for both; no production account mutation
+or SMTP test was performed. Both canaries are stopped and all batch test ports
+are free.
+
+Local production and public HTTPS checks passed: readiness, four private routes
+returning 401/no-store, CSP/HSTS/nosniff/frame-denial headers, seven exact stamped
+JS/CSS assets and the retained guest WASM. `taskmanager.service` runs as
+`taskmanager`, is active, and reports zero automatic restarts. Public edge checks
+used curl/browser user agents; Cloudflare configuration was not changed.
+
+The retained recovery path is
+`/opt/taskmanager/releases/20261124-6587191-recovery`: the same 019-aware backend
+with the previous public frontend. This is UI recovery only; cached clients can
+still call the new API. Use a 019-aware fix-forward backend after mention/inbox
+data exists. Never restore a pre-migration export over later production writes.
