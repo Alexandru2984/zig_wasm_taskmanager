@@ -27,7 +27,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="/style.css?v=6b05293b">
+    <link rel="stylesheet" href="/style.css?v=ea745eb3">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -71,6 +71,7 @@
             </div>
 
             <div class="nav-user hidden" id="userMenu">
+                <button class="btn btn-ghost btn-sm" id="openNotifications" type="button" aria-label="Notifications">Inbox <span id="notificationBadge" class="notification-badge" hidden></span></button>
                 <button class="btn btn-ghost btn-sm" id="openTaskSearch" type="button" data-action="open-task-search">Find tasks</button>
                 <div class="user-dropdown">
                     <button class="user-btn" id="userBtn" type="button"
@@ -651,11 +652,38 @@
             <form id="taskCommentForm" class="comment-form">
                 <label for="taskCommentBody" id="taskCommentBodyLabel">Add a comment</label>
                 <textarea id="taskCommentBody" maxlength="2000" rows="4" required aria-describedby="taskCommentHint" placeholder="Share an update or ask a question…"></textarea>
+                <fieldset id="commentMentionPicker" class="mention-picker">
+                    <legend>Mention teammates</legend>
+                    <div id="commentMentionSelection" class="mention-chips" aria-label="Selected teammates"></div>
+                    <div class="comment-toolbar"><label class="sr-only" for="commentMemberSearch">Find teammates by name</label><input id="commentMemberSearch" type="search" maxlength="80" placeholder="Find teammates by name"><button type="button" id="findCommentMembers" class="btn btn-ghost">Find teammates</button></div>
+                    <p id="commentMemberStatus" role="status"></p>
+                    <ul id="commentMemberResults" class="mention-results" aria-label="Teammate results"></ul>
+                    <button type="button" id="moreCommentMembers" class="btn btn-ghost" hidden>More teammates</button>
+                    <p class="comment-access">Select up to five different people over this comment’s lifetime. Plain @text alone does not notify anyone. Removing and re-adding someone never sends another alert.</p>
+                </fieldset>
                 <p id="taskCommentHint">Text only. Use Refresh to see updates from teammates. Removed comments still count toward the discussion limit.</p>
                 <div class="comment-toolbar">
                     <button type="submit" class="btn btn-primary" id="saveTaskComment">Post comment</button>
                     <button type="button" class="btn btn-ghost" id="cancelTaskComment">Discard draft</button>
                 </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="notificationsModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="notificationsTitle" hidden>
+        <div class="modal-overlay" data-action="close-modal" data-target="notificationsModal"></div>
+        <div class="modal-content modal-lg">
+            <button class="modal-close" type="button" data-action="close-modal" data-target="notificationsModal" aria-label="Close notifications">×</button>
+            <h2 id="notificationsTitle">Your inbox</h2>
+            <p class="comment-access">Mentions from your accessible workspaces. Up to 500 alerts are retained. Use Refresh to see new updates.</p>
+            <div class="comment-toolbar"><button id="refreshNotifications" class="btn btn-ghost" type="button">Refresh</button><button id="readAllNotifications" class="btn btn-ghost" type="button" title="New mentions received after your last refresh remain unread.">Mark all as read</button></div>
+            <p id="notificationsStatus" role="status" tabindex="-1"></p>
+            <ul id="notificationList" class="notification-list" aria-label="Mentions"></ul>
+            <div id="notificationPages" class="comment-toolbar" hidden><button id="previousNotifications" class="btn btn-ghost" type="button">Newer</button><button id="nextNotifications" class="btn btn-ghost" type="button">Older</button></div>
+            <form id="notificationPreferencesForm" class="notification-preferences">
+                <label><input type="checkbox" id="notifyMentions"> Notify me in this inbox when a teammate mentions me</label>
+                <p class="comment-access">Applies to future mentions. Existing alerts keep their read state. No emails are sent.</p>
+                <button type="submit" id="saveNotificationPreferences" class="btn btn-primary">Save preference</button>
             </form>
         </div>
     </div>
@@ -731,8 +759,9 @@
     </div>
 
     <script src="/task-dates.js?v=ac6abc0d"></script>
-    <script src="/app.js?v=37f2c601"></script>
-    <script src="/task-comments.js?v=3f6d6cb1"></script>
+    <script src="/app.js?v=26196df1"></script>
+    <script src="/notifications.js?v=e529f0e4"></script>
+    <script src="/task-comments.js?v=084dcf8f"></script>
     <script src="/task-view.js?v=b8cacdf1"></script>
     <script src="/saved-views.js?v=bc7505e3"></script>
 </body>

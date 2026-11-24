@@ -492,7 +492,7 @@ select {
 }
 
 /* On a narrow screen the brand wordmark yields before anything interactive. */
-@media (max-width: 24rem) {
+@media (max-width: 26rem) {
     .nav-title {
         display: none;
     }
@@ -676,7 +676,8 @@ select {
 .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: .75rem 0; }
 .comment-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .comment-actions button, .comment-toolbar button, #taskCommentPages button { min-height: 44px; }
-.comment-form { display: grid; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.comment-form { display: flex; flex-direction: column; gap: .5rem; margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.comment-form > * { flex-shrink: 0; }
 .comment-form label { font-size: 1rem; font-weight: 600; }
 .comment-form textarea { display: block; width: 100%; min-width: 0; resize: vertical; }
 .comment-form[hidden], #taskCommentConflict[hidden], #taskCommentPages[hidden] { display: none; }
@@ -2146,3 +2147,34 @@ kbd {
 .exact-tag-form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .75rem; }
 .exact-tag-form input { flex: 1 1 10rem; min-width: 0; }
 @media (max-width: 480px) { .task-search-filters { grid-template-columns: minmax(0, 1fr); } }
+
+/* Mentions and inbox: explicit selections, readable text, touch-sized actions. */
+.mention-picker { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .75rem; min-width: 0; }
+.mention-picker legend { padding: 0 .4rem; font-weight: 600; }
+.mention-picker input[type="search"] { flex: 1 1 10rem; min-width: 0; width: 100%; }
+.mention-chips, .mention-results { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; padding: 0; list-style: none; }
+.mention-chip, .mention-results button { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.comment-mentions { font-size: .875rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.notification-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 1.4rem; padding: .1rem .3rem; border-radius: 1rem; background: var(--accent); color: var(--bg); font-size: .75rem; }
+.notification-badge[hidden], #notificationPages[hidden], #notificationPreferencesForm[hidden], #moreCommentMembers[hidden] { display: none; }
+.notification-list { list-style: none; padding: 0; display: grid; gap: .75rem; margin: 1rem 0; }
+.notification-item { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere; }
+.notification-unread { border-inline-start: 4px solid var(--accent); }
+.notification-item h3 { font-size: 1rem; margin: 0 0 .5rem; }
+.notification-item p { margin: .4rem 0; }
+.notification-item time { color: var(--text-muted); font-size: .875rem; display: block; margin-bottom: .75rem; }
+.notification-item button, #notificationsModal .comment-toolbar button, #saveNotificationPreferences { min-height: 44px; }
+.notification-preferences { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.notification-preferences label { display: flex; gap: .75rem; align-items: flex-start; cursor: pointer; }
+.notification-preferences input[type="checkbox"] { width: 1.25rem; height: 1.25rem; flex-shrink: 0; margin-top: .2rem; }
+@media (max-width: 30rem) {
+    .nav-user { gap: .2rem; }
+    #openTaskSearch, #openNotifications { padding-inline: .4rem; }
+    .notification-item .comment-actions button { flex: 1 1 7rem; }
+}
+#taskCommentsModal .modal-content, #notificationsModal .modal-content { min-width: 0; max-width: min(40rem, 100%); }
+.comment-form { min-width: 0; }
+.comment-form > * { max-width: 100%; }
+#openNotifications { position: relative; min-height: 44px; }
+#openNotifications .notification-badge { position: absolute; inset-block-start: -.15rem; inset-inline-end: -.1rem; min-width: 1.1rem; height: 1.1rem; padding: 0 .2rem; }
+#notificationsModal .comment-toolbar button { max-width: 100%; white-space: normal; }

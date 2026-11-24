@@ -39,6 +39,7 @@ echo "==> Stamping asset URLs"
 stamp_one app.js
 stamp_one task-dates.js
 stamp_one task-comments.js
+stamp_one notifications.js
 stamp_one task-view.js
 stamp_one saved-views.js
 stamp_one style.css

@@ -19,7 +19,8 @@ in-app inbox and a versioned global mention preference. No emails or new vendors
   alerts. Removed mentions/comments cancel alerts; trash hides them until restore.
 - Retain at most 500 alerts per account, including dismissed alerts. Return at
   most 25 per page. No automatic polling or mutation retries. Read-all uses the
-  loaded sequence cutoff so later alerts stay unread. Writes use exact revisions.
+  loaded sequence cutoff so later alerts stay unread. Per-item and preference
+  writes use exact revisions.
 - Account export includes preferences/inbox. Deletion removes notifications for
   removed users/comments/tasks/workspaces and erases mention references from
   surviving comments. Member removal strips current mentions with a revision
@@ -44,7 +45,7 @@ local backups remain as specified in the existing plan, off-host work deferred.
    restricted immutable canary and production verification; record evidence.
 
 Schema family 019 must refuse older portable families before mutation. After
-notifications exist, only a 019-aware backend supports complete cleanup/export.
+mentions or inbox rows exist, only a 019-aware backend supports complete cleanup/export.
 A recovery frontend may use the preceding UI with the new backend; it is not a
 backend downgrade or an API kill switch. Never overwrite later production data
 with a pre-migration export during recovery.
@@ -68,3 +69,23 @@ The existing account-deletion race fixture keeps the competing insert delayed
 longer to cover the enlarged cleanup scan while preserving its requirement that
 revocation wins and the delayed insertion fails. Portable start/upgrade/rollback
 refuse all four prior families before mutation (12 checks).
+
+## Browser verification
+
+All 14 dedicated mention/inbox scenarios and all 17 existing discussion browser
+scenarios pass against the real isolated API. Explicit member selection, literal
+labels, read/unread/dismiss, lost responses, stale preferences, read-all cutoff,
+remote-workspace opening, archive scoping, revocation/rejoin, malformed success,
+logout and delayed responses are covered. Drafts remain in memory only.
+
+At 320/390/768/1440px in both themes, checks compare actual document and dialog
+scroll widths to their client widths, including an unread header badge. The
+header badge no longer expands navigation; the wordmark yields on narrow
+screens. The comment form and dialog shrink correctly, and inbox controls wrap.
+These are Chromium/touch emulation results, not physical-device acceptance.
+
+Opening an alert performs a fresh authorized task read and opens that workspace's
+discussion without altering the main workspace. It does not mark the alert read
+implicitly; read state has explicit controls. A remote archive response cannot
+mark the current main workspace archived. New updates require Refresh; no polling
+or external delivery service is introduced.

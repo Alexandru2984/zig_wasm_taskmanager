@@ -135,6 +135,7 @@ function csrfHeaders(headers = {}) {
 async function api(path, { method = 'GET', body = null, quiet = false, signal, version } = {}) {
     const requestUser = state.user;
     const requestWorkspace = state.currentWorkspaceId;
+    const requestScope = /\/comments(?:\/|$)/.test(path) ? commentContext?.workspace : requestWorkspace;
     const conditional = ['PUT', 'DELETE'].includes(method) && path.startsWith('/api/tasks/');
     const taskId = conditional ? decodeURIComponent(path.slice('/api/tasks/'.length)) : null;
     const pendingKey = `${requestUser?.id}:${taskId}`;
@@ -150,6 +151,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     if (taskWrite) resetUsage();
     if (taskWrite && taskLoadAbort) cancelTaskLoad(true);
     const options = { method, credentials: 'include', headers: {}, signal };
+    if (method === 'PUT' && (path.startsWith('/api/notifications/') || path === '/api/notification-preferences') && Number.isSafeInteger(version) && version >= 0) options.headers['If-Match'] = `"v${version}"`;
     if (conditional) {
         const expected = version ?? state.tasks.find(task => task.id === taskId)?.version;
         if (Number.isSafeInteger(expected) && expected >= 0) options.headers['If-Match'] = `"v${expected}"`;
@@ -188,7 +190,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     }
     if (conditional) pendingTaskWrites.delete(pendingKey);
 
-    if (response.status === 423 && state.user === requestUser && state.currentWorkspaceId === requestWorkspace) {
+    if (response.status === 423 && requestScope === requestWorkspace && state.user === requestUser && state.currentWorkspaceId === requestWorkspace) {
         // A different tab/admin may have archived the workspace. Keep drafts
         // but stop offering writes; a fresh settings read obtains its revision.
         document.querySelectorAll('.task-edit').forEach(captureTaskDraft);
@@ -291,7 +293,7 @@ async function checkAuth() {
 }
 
 function showLoggedIn(user) {
-    if (state.user !== user) resetTaskComments();
+    if (state.user !== user) { resetTaskComments(); resetNotifications(); }
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
     if (state.user !== user) resetTaskSearch(true);
@@ -355,6 +357,7 @@ function renderVerifiedBadge(user) {
 function showLoggedOut() {
     resetComposer();
     resetTaskComments();
+    resetNotifications();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -841,8 +844,11 @@ async function loadWorkspaces() {
     if (!ok || !Array.isArray(data)) return;
 
     state.workspaces = data;
+    queueMicrotask(refreshNotificationSummary);
     if (!state.workspaces.some(w => w.id === state.currentWorkspaceId)) {
         resetComposer();
+        resetTaskComments();
+        resetNotifications();
         let saved = null;
         try {
             saved = localStorage.getItem('workspaceId');
@@ -881,9 +887,10 @@ function renderWorkspaceBar() {
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || taskCommentsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
     resetTaskComments();
+    resetNotifications();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -892,6 +899,7 @@ function switchWorkspace(id) {
     cancelTaskLoad();
     resetTrash();
     state.currentWorkspaceId = id;
+    refreshNotificationSummary();
     state.tasks = [];
     state.members = [];
     state.childPages.clear();
@@ -3124,6 +3132,10 @@ function showModal(id) {
 function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
+    if (id === 'notificationsModal') {
+        if (!force && notificationsDirty() && !window.confirm('Discard the notification preference draft? A submitted request may still finish.')) return;
+        clearNotifications();
+    }
     if (id === 'taskCommentsModal') {
         if (!force && taskCommentsDirty() && !window.confirm('Discard the comment draft and close this discussion? A submitted request may still finish.')) return;
         clearTaskComments();
