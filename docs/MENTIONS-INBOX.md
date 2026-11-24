@@ -89,3 +89,25 @@ discussion without altering the main workspace. It does not mark the alert read
 implicitly; read state has explicit controls. A remote archive response cannot
 mark the current main workspace archived. New updates require Refresh; no polling
 or external delivery service is introduced.
+
+## Regression and migration rehearsal — 2026-11-24
+
+The broad isolated ReleaseSafe run passed main view 16, team 21, ownership 25,
+saved views 31, archive 23, security 38, capacity/static boundary 11, trash 15,
+pagination 16, task versions 18, search 19, general browser 91, quotas 17 and
+email outbox 20. New mention/inbox and discussion browser suites were rerun after
+the mobile layout fixes. CI now enables the dedicated API and browser suites;
+its YAML parses locally. No remote run or push is claimed.
+
+A fresh 38,036-byte export is retained at
+`/var/backups/taskmanager/20261124-mentions-promotion/pre-deploy.surql`
+(root:root 0600, parent 0700). It was restored into an authenticated temporary
+loopback database. The restore helper matched account/task/session counts.
+Running migration 019 twice preserved all 11 existing data tables, added exactly
+one migration marker and created an empty inbox table with three indexes.
+The temporary database was stopped and removed; production was unchanged by
+this rehearsal. An earlier 2026-11-23 rehearsal also passed.
+
+Rehearsed ReleaseSafe executable SHA256:
+`86208c9d8f6d83b5a3983d51efae66ef1584cadd6ef0b3a6704e2198b6f61b35`.
+Guest WASM remains `415841ca46f4384c9254fc5fc9ea7c1ee54ac87e6d9cbde3feeeb9d790a12de9`.

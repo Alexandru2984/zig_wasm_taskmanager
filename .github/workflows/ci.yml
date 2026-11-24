@@ -84,6 +84,7 @@ jobs:
 
       - name: Integration test
         env:
+          RUN_MENTIONS: '1'
           RUN_COMMENTS: '1'
           RUN_SECURITY: '1'
           RUN_TEAM: '1'
@@ -126,6 +127,7 @@ jobs:
 
       - name: Browser tests
         env:
+          RUN_MENTIONS_UI: '1'
           RUN_COMMENTS_UI: '1'
           RUN_UI: '1'
           RUN_TEAM: '1'

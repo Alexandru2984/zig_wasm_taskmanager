@@ -29,6 +29,13 @@ this document does not claim alert delivery or an external responder exists.
 
 ## Operational rollback
 
+Migration 019 adds [mentions and a private inbox](MENTIONS-INBOX.md). Once mentions or inbox rows
+exist, use a 019-aware backend for complete account/member cleanup and export.
+An older frontend with this backend is a UI recovery option, not an API kill
+switch. Migration 018 similarly requires discussion-aware cleanup/export; never
+promote a pre-018 backend over retained discussion rows. Preserve later writes.
+
+
 Migration 017 adds [private saved views](SAVED-VIEWS.md). Pre-017 executables do
 not export or erase them during account/member deletion. Once the feature has
 stored data, use a views-aware fix-forward release or stop serving while
