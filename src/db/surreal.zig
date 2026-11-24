@@ -183,6 +183,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "017_saved_views")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "018_task_comments")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "019_mentions_inbox")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "020_task_templates")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -465,6 +466,16 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         \\DEFINE INDEX IF NOT EXISTS notification_recipient_sequence ON mention_notifications FIELDS recipient_id, seq UNIQUE;
         \\DEFINE INDEX IF NOT EXISTS notification_identity ON mention_notifications FIELDS comment_id, recipient_id, recipient_membership_id UNIQUE;
         \\DEFINE INDEX IF NOT EXISTS notification_workspace ON mention_notifications FIELDS workspace_id;
+    );
+
+    try runMigration(allocator, "020_task_templates",
+        \\DEFINE TABLE IF NOT EXISTS personal_task_templates SCHEMAFULL;
+        \\DEFINE FIELD IF NOT EXISTS owner_id ON personal_task_templates TYPE record<users>;
+        \\DEFINE FIELD IF NOT EXISTS version ON personal_task_templates TYPE int ASSERT $value >= 1 AND $value <= 9007199254740991;
+        \\DEFINE FIELD IF NOT EXISTS items ON personal_task_templates TYPE array<object> FLEXIBLE ASSERT array::len($value) <= 20;
+        \\DEFINE INDEX IF NOT EXISTS template_owner ON personal_task_templates FIELDS owner_id UNIQUE;
+        \\DEFINE FIELD IF NOT EXISTS getting_started_hidden ON users TYPE bool DEFAULT false;
+        \\DEFINE FIELD IF NOT EXISTS getting_started_version ON users TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
     );
 
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
@@ -1335,6 +1346,40 @@ pub fn exportNotifications(a: std.mem.Allocator, actor: []const u8) ![]u8 {
     return queryWithVars(a, "SELECT id, task_id, workspace_id, comment_id, seq, version, read, dismissed, created_at FROM mention_notifications WHERE recipient_id = $actor_id ORDER BY seq DESC;", .{ .actor_id = rec(actor) });
 }
 
+pub fn getTaskTemplates(a: std.mem.Allocator, actor: []const u8) ![]u8 {
+    return queryWithVars(a,
+        \\BEGIN TRANSACTION;
+        \\IF !record::exists($actor_id) { THROW "APP_FORBIDDEN"; };
+        \\LET $saved = (SELECT version, items FROM personal_task_templates WHERE owner_id = $actor_id)[0];
+        \\RETURN [{version: $saved.version ?? 0, items: $saved.items ?? []}];
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor) });
+}
+
+pub fn saveTaskTemplates(a: std.mem.Allocator, actor: []const u8, items: []const models.TaskTemplate, version: i64) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\n" ++ actorFence ++
+        \\LET $saved = (SELECT id, version FROM personal_task_templates WHERE owner_id = $actor_id)[0];
+        \\IF ($saved.version ?? 0) != $expected_version { THROW "APP_STALE_TASK"; };
+        \\IF $saved = NONE {
+        \\    CREATE personal_task_templates SET owner_id = $actor_id, version = $expected_version + 1, items = $items;
+        \\} ELSE {
+        \\    UPDATE $saved.id SET version = $expected_version + 1, items = $items;
+        \\};
+        \\RETURN [{version: $expected_version + 1, items: $items}];
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .items = items, .expected_version = version });
+}
+
+pub fn gettingStartedPreferences(a: std.mem.Allocator, actor: []const u8, hidden: ?bool, version: i64) ![]u8 {
+    return queryWithVars(a, "BEGIN TRANSACTION;\nIF $set_hidden != NONE {\n" ++ actorFence ++
+        \\    IF ($actor[0].getting_started_version ?? 0) != $expected_version { THROW "APP_STALE_TASK"; };
+        \\    UPDATE $actor_id SET getting_started_hidden = $set_hidden, getting_started_version = (getting_started_version ?? 0) + 1;
+        \\};
+        \\SELECT getting_started_hidden ?? false AS hidden, getting_started_version ?? 0 AS version FROM $actor_id;
+        \\COMMIT TRANSACTION;
+    , .{ .actor_id = rec(actor), .set_hidden = hidden, .expected_version = version });
+}
+
 pub fn exportTaskComments(a: std.mem.Allocator, user: []const u8) ![]u8 {
     return queryWithVars(a, "SELECT " ++ commentFields ++ " FROM task_comments WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user) AND record::exists(task_id) ORDER BY task_id, seq;", .{ .user = rec(user) });
 }
@@ -1895,6 +1940,7 @@ pub fn deleteUserAccount(allocator: std.mem.Allocator, user_id: []const u8, expe
         \\DELETE $removed_comments;
         \\DELETE tasks WHERE user_id = $record_id OR workspace_id IN $owned;
         \\DELETE workspace_invites WHERE invited_by = $record_id OR workspace_id IN $owned;
+        \\DELETE personal_task_templates WHERE owner_id = $record_id;
         \\DELETE saved_view_sets WHERE owner_id = $record_id OR workspace_id IN $owned;
         \\DELETE workspace_members WHERE user_id = $record_id OR workspace_id IN $owned;
         \\DELETE workspaces WHERE owner_id = $record_id;

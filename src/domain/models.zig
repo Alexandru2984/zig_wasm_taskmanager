@@ -347,10 +347,25 @@ pub const ExportDocument = struct {
     activity: []const ActivityResponse,
     email_deliveries: []const MailDelivery = &.{},
     saved_views: []const ExportSavedViews = &.{},
+    task_templates: TaskTemplateCollection = .{},
+    getting_started: GettingStartedPreferences = .{},
     comments: []const TaskComment = &.{},
     notifications: []const ExportNotification = &.{},
     notification_preferences: NotificationPreferences = .{},
 };
+
+pub const TaskTemplate = struct {
+    id: []const u8,
+    name: []const u8,
+    title: []const u8,
+    notes: []const u8 = "",
+    tags: []const []const u8 = &.{},
+    priority: []const u8 = "normal",
+    due_preset: []const u8 = "none",
+};
+pub const TaskTemplateCollection = struct { version: i64 = 0, items: []const TaskTemplate = &.{} };
+pub const SaveTaskTemplates = struct { items: []const TaskTemplate };
+pub const GettingStartedPreferences = struct { hidden: bool = false, version: i64 = 0 };
 
 pub const Mention = struct { user_id: []const u8, name: []const u8 };
 pub const NotificationPreferences = struct { mentions: bool = true, version: i64 = 0 };

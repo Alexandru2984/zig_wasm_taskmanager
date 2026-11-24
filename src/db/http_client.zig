@@ -337,6 +337,24 @@ fn buildVarsQuery(allocator: std.mem.Allocator, query_template: []const u8, vars
                 try writeEscapedElement(writer, item);
             }
             try writer.writeAll("];\n");
+        } else if (FieldType == []const @import("../domain/models.zig").TaskTemplate) {
+            try writer.writeByte('[');
+            for (value, 0..) |item, index| {
+                if (index > 0) try writer.writeByte(',');
+                try writer.writeByte('{');
+                inline for (.{ "id", "name", "title", "notes", "priority", "due_preset" }, 0..) |key, n| {
+                    if (n > 0) try writer.writeByte(',');
+                    try writer.print("{s}:", .{key});
+                    try writeEscapedElement(writer, @field(item, key));
+                }
+                try writer.writeAll(",tags:[");
+                for (item.tags, 0..) |tag, n| {
+                    if (n > 0) try writer.writeByte(',');
+                    try writeEscapedElement(writer, tag);
+                }
+                try writer.writeAll("]}");
+            }
+            try writer.writeAll("];\n");
         } else if (FieldType == []const @import("../domain/models.zig").SavedView) {
             // Only this bounded, typed object array is accepted. Every string
             // uses the existing SurrealQL escaper; no raw JSON/SQL interpolation.

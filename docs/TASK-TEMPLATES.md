@@ -46,3 +46,16 @@ export/deletion hooks. Prefer a 020-aware forward fix; a previous frontend with
 the new backend is UI recovery only. Never restore an old export over new writes.
 
 Execution evidence is appended only after verification.
+
+## API verification
+
+70 unit tests, 37 smoke checks and 14 dedicated template/preference scenarios
+pass with an isolated SurrealDB 3.2.4 and database EDITOR serving identity.
+Coverage includes owner isolation/forged metadata, exact ETags, parallel first
+writes, literal Unicode/query-shaped text, unique IDs/tags, encoded JSON budget,
+capacity reuse after deletion, independent onboarding revisions, read-only roles,
+membership removal, storage rollback, export and account-deletion races.
+
+Personal template tags are trimmed, unique and comma-free so the composer can
+round-trip them without changing labels. Relative presets are calculated when
+used; no stale absolute date or assignment is copied from a task draft.

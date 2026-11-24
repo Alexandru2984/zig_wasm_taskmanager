@@ -143,6 +143,11 @@ echo
 say "Smoke suite"
 RUN_SMOKE=1 ./scripts/smoke_test.sh "http://127.0.0.1:$APP_PORT"
 
+if [ "${RUN_TEMPLATES:-0}" = 1 ]; then
+    say "Private templates and getting-started preferences"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/templates_test.mjs
+fi
+
 if [ "${RUN_MENTIONS:-0}" = 1 ]; then
     say "Mentions and private inbox"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/mentions_test.mjs

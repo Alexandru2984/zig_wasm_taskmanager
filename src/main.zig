@@ -17,6 +17,7 @@ const system_handler = @import("handlers/system.zig");
 const activity_handler = @import("handlers/activity.zig");
 const workspaces_handler = @import("handlers/workspaces.zig");
 const account_handler = @import("handlers/account.zig");
+const templates_handler = @import("handlers/task_templates.zig");
 const notifications_handler = @import("handlers/notifications.zig");
 const reminders = @import("services/reminders.zig");
 const email = @import("services/email.zig");
@@ -35,6 +36,7 @@ test {
     _ = @import("util/task_view.zig");
     _ = @import("util/saved_views.zig");
     _ = @import("util/task_comments.zig");
+    _ = @import("util/task_templates.zig");
     _ = @import("db/http_client.zig");
     _ = @import("services/auth.zig");
     _ = @import("services/mail_payload.zig");
@@ -421,6 +423,11 @@ fn handleApi(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !vo
             return;
         }
         try profile_handler.changePassword(r, req_alloc);
+        return;
+    }
+
+    if (std.mem.eql(u8, path, "/api/task-templates") or std.mem.eql(u8, path, "/api/getting-started")) {
+        try templates_handler.route(r, path, req_alloc);
         return;
     }
 

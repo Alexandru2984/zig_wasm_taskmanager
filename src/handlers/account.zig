@@ -209,7 +209,18 @@ pub fn exportData(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     const preference = try std.json.parseFromSlice([]models.SurrealResponse(models.NotificationPreferences), req_alloc, preference_raw, .{ .ignore_unknown_fields = true });
     defer preference.deinit();
     if (inbox.value.len != 1 or preference.value.len != 1 or preference.value[0].result.len != 1) return error.InvalidResponse;
+    const templates_raw = try db.impl.getTaskTemplates(req_alloc, user_id);
+    defer req_alloc.free(templates_raw);
+    const templates = try std.json.parseFromSlice([]models.SurrealResponse(models.TaskTemplateCollection), req_alloc, templates_raw, .{ .ignore_unknown_fields = true });
+    defer templates.deinit();
+    const started_raw = try db.impl.gettingStartedPreferences(req_alloc, user_id, null, 0);
+    defer req_alloc.free(started_raw);
+    const started = try std.json.parseFromSlice([]models.SurrealResponse(models.GettingStartedPreferences), req_alloc, started_raw, .{ .ignore_unknown_fields = true });
+    defer started.deinit();
+    if (templates.value.len != 1 or templates.value[0].result.len != 1 or started.value.len != 1 or started.value[0].result.len != 1) return error.InvalidResponse;
     const export_doc = models.ExportDocument{
+        .task_templates = templates.value[0].result[0],
+        .getting_started = started.value[0].result[0],
         .notifications = inbox.value[0].result,
         .notification_preferences = preference.value[0].result[0],
         .comments = blk: {
