@@ -2178,3 +2178,28 @@ kbd {
 #openNotifications { position: relative; min-height: 44px; }
 #openNotifications .notification-badge { position: absolute; inset-block-start: -.15rem; inset-inline-end: -.1rem; min-width: 1.1rem; height: 1.1rem; padding: 0 .2rem; }
 #notificationsModal .comment-toolbar button { max-width: 100%; white-space: normal; }
+
+/* Template library and quiet, dismissible onboarding. */
+.getting-started { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg-elevated); }
+.getting-started-heading, .getting-started-actions, .template-actions, .template-launchers { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.getting-started-heading { justify-content: space-between; }
+.getting-started h2 { font-size: 1.1rem; margin: 0; }
+.getting-started p { margin: .75rem 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.template-launchers { margin: 1rem 0 .5rem; }
+.getting-started button, #taskTemplatesModal button { min-height: 44px; max-width: 100%; white-space: normal; }
+.getting-started[hidden], #refreshGettingStarted[hidden], #keepGettingStarted[hidden], #taskTemplateConflict[hidden] { display: none; }
+#taskTemplatesModal .modal-content { min-width: 0; max-width: min(44rem, 100%); }
+#taskTemplatesModal h3 { font-size: 1rem; margin-top: 1rem; }
+.template-grid { display: grid; gap: .75rem; list-style: none; padding: 0; margin: .75rem 0; }
+.template-card { min-width: 0; padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); overflow-wrap: anywhere; }
+.template-card h4 { margin: 0 0 .35rem; }
+.template-card p { color: var(--text-muted); margin: .35rem 0 .75rem; font-size: .875rem; }
+.template-form { display: flex; flex-direction: column; gap: .5rem; border-top: 1px solid var(--border); padding-top: 1rem; margin-top: 1rem; min-width: 0; }
+.template-form > * { min-width: 0; max-width: 100%; flex-shrink: 0; }
+.template-form input, .template-form textarea, .template-form select { width: 100%; min-width: 0; }
+.template-form textarea { resize: vertical; }
+.template-fields { display: grid; gap: .75rem; }
+.template-fields > div { min-width: 0; }
+.template-fields label { display: block; margin-bottom: .5rem; }
+.template-conflict { padding: .75rem; border: 1px solid var(--border-strong); border-radius: var(--radius); overflow-wrap: anywhere; }
+@media (min-width: 40rem) { .template-grid, .template-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

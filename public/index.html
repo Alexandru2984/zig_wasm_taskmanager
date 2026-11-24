@@ -27,7 +27,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="/style.css?v=ea745eb3">
+    <link rel="stylesheet" href="/style.css?v=9fa3db34">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -129,6 +129,18 @@
 
             <p id="workspaceArchiveNotice" class="archive-notice hidden" role="status">Archived workspace · Tasks are read-only. An owner or admin can unarchive it in Workspace settings. Access management and account-deletion rules still apply.</p>
 
+            <section id="gettingStartedPanel" class="getting-started" aria-labelledby="gettingStartedTitle" hidden>
+                <div class="getting-started-heading"><h2 id="gettingStartedTitle">Make room for what matters</h2><button id="hideGettingStarted" type="button" class="btn btn-ghost btn-sm">Hide tips</button></div>
+                <p>Start with a useful task, adjust it to your day and track it your way. Nothing is created until you press Add.</p>
+                <div class="getting-started-actions">
+                    <button id="starterChooseTemplate" type="button" class="btn btn-secondary">Choose a template</button>
+                    <button id="starterPlanTask" type="button" class="btn btn-ghost">Plan your first task</button>
+                    <button id="starterTryBoard" type="button" class="btn btn-ghost">Explore board view</button>
+                </div>
+                <p id="gettingStartedStatus" role="status"></p>
+                <div class="getting-started-actions"><button id="refreshGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Refresh tips preference</button><button id="keepGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Keep tips visible across devices</button></div>
+            </section>
+            <div class="template-launchers"><button id="openTaskTemplates" type="button" class="btn btn-ghost btn-sm">Task templates</button><button id="showGettingStarted" type="button" class="btn btn-ghost btn-sm">Getting started</button></div>
             <form class="composer" id="taskForm">
                 <div class="composer-row">
                     <input type="text" id="taskInput" class="composer-input"
@@ -156,7 +168,7 @@
                     </div>
                     <div class="composer-field">
                         <label for="taskTags">Tags</label>
-                        <input type="text" id="taskTags" placeholder="work, urgent" autocomplete="off" maxlength="200">
+                        <input type="text" id="taskTags" placeholder="work, urgent" autocomplete="off" maxlength="512">
                     </div>
                     <div class="composer-field composer-notes">
                         <label for="taskNotes">Notes</label>
@@ -688,6 +700,34 @@
         </div>
     </div>
 
+    <div id="taskTemplatesModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="taskTemplatesTitle" hidden>
+        <div class="modal-overlay" data-action="close-modal" data-target="taskTemplatesModal"></div>
+        <div class="modal-content modal-lg">
+            <button class="modal-close" type="button" data-action="close-modal" data-target="taskTemplatesModal" aria-label="Close task templates">×</button>
+            <h2 id="taskTemplatesTitle">A head start for your next task</h2>
+            <p class="modal-desc">Use a starter or save your own. Templates fill the task form for review; they never create tasks automatically.</p>
+            <p id="taskTemplatesStatus" role="status" tabindex="-1"></p>
+            <div class="template-actions"><button type="button" id="newTaskTemplate" class="btn btn-ghost">New template</button><button type="button" id="captureTaskTemplate" class="btn btn-ghost">Capture task draft</button><button type="button" id="refreshTaskTemplates" class="btn btn-ghost">Refresh library</button></div>
+            <h3>Ready to adapt</h3><ul id="builtinTaskTemplates" class="template-grid" aria-label="Starter templates"></ul>
+            <h3>Your personal templates</h3><p id="personalTemplatesHint" class="modal-desc"></p><ul id="personalTaskTemplates" class="template-grid" aria-label="Personal templates"></ul>
+            <section id="taskTemplateConflict" class="template-conflict" aria-label="Template library conflict" hidden>
+                <p>The current library differs from the submitted draft. Review it before choosing; neither choice saves automatically.</p>
+                <p id="taskTemplateConflictSummary"></p>
+                <div class="template-actions"><button type="button" id="useCurrentTemplates" class="btn btn-secondary">Use current library</button><button type="button" id="keepTemplateDraft" class="btn btn-secondary">Keep my template draft</button></div>
+            </section>
+            <form id="taskTemplateForm" class="template-form">
+                <label for="taskTemplateName">Template name</label><input id="taskTemplateName" type="text" maxlength="80" required placeholder="For example, weekly review">
+                <label for="taskTemplateTitle">Task title</label><input id="taskTemplateTitle" type="text" maxlength="500" required>
+                <div class="template-fields"><div><label for="taskTemplatePriority">Priority</label><select id="taskTemplatePriority"><option value="normal">Normal</option><option value="high">High</option><option value="low">Low</option></select></div><div><label for="taskTemplateDue">Due date when used</label><select id="taskTemplateDue"><option value="none">No date</option><option value="today">Today at 23:59</option><option value="tomorrow">Tomorrow at 09:00</option><option value="monday">Next Monday at 09:00</option></select></div></div>
+                <p class="modal-desc">Dates are calculated when you use the template, in this device’s timezone.</p>
+                <label for="taskTemplateTags">Tags, separated by commas</label><input id="taskTemplateTags" type="text" maxlength="512" placeholder="work, weekly">
+                <label for="taskTemplateNotes">Notes</label><textarea id="taskTemplateNotes" rows="5" maxlength="5000" placeholder="Context, prompts or a checklist…"></textarea>
+                <p class="modal-desc">Private to your account across workspaces. Up to 20 templates within 48 KiB; title, notes and tag limits count UTF-8 bytes.</p>
+                <div class="template-actions"><button type="submit" id="saveTaskTemplate" class="btn btn-primary">Save personal template</button><button type="button" id="useTaskTemplate" class="btn btn-secondary">Use in task form</button></div>
+            </form>
+        </div>
+    </div>
+
     <!-- Activity -->
     <div class="modal" id="activityModal" role="dialog" aria-modal="true" aria-labelledby="activityTitle" hidden>
         <div class="modal-overlay" data-action="hide-modal" data-target="activityModal"></div>
@@ -759,7 +799,8 @@
     </div>
 
     <script src="/task-dates.js?v=ac6abc0d"></script>
-    <script src="/app.js?v=26196df1"></script>
+    <script src="/app.js?v=32f1641a"></script>
+    <script src="/task-templates.js?v=15389f08"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>
     <script src="/task-view.js?v=b8cacdf1"></script>

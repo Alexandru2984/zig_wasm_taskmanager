@@ -157,6 +157,10 @@ if [ "${RUN_COMMENTS:-0}" = 1 ]; then
     say "Task discussions, retries, roles and lifecycle"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/comments_test.mjs
 fi
+if [ "${RUN_TEMPLATES_UI:-0}" = 1 ]; then
+    say "Template library, getting started, conflict and privacy browser regressions"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/templates_ui_test.mjs
+fi
 if [ "${RUN_MENTIONS_UI:-0}" = 1 ]; then
     say "Mention picker and private inbox browser regressions"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/mentions_ui_test.mjs

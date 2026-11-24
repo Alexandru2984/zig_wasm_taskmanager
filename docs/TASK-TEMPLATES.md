@@ -59,3 +59,22 @@ membership removal, storage rollback, export and account-deletion races.
 Personal template tags are trimmed, unique and comma-free so the composer can
 round-trip them without changing labels. Relative presets are calculated when
 used; no stale absolute date or assignment is copied from a task draft.
+
+## Browser verification
+
+All 14 dedicated browser scenarios pass against the real isolated API: six
+starters with no automatic task creation, explicit composer review/Add, private
+plaintext/Unicode storage, capture without absolute dates, dirty-draft prompts,
+stale revisions, deleted-template recovery, committed lost responses, malformed
+success, viewer permissions, independent tips visibility, workspace changes,
+late logout responses and guest-only behavior without uploads.
+
+A refreshed library that changed while a template was being edited requires an
+explicit review choice even if no save was attempted. Keeping a removed entry's
+draft creates a new entry only after Save. The current library remains the base
+for the next conditional replacement. No automatic merge or retry is performed.
+
+Document/dialog client-vs-scroll widths pass at 320/390/768/1440 px in light and
+dark, with 44px actions. These are Chromium/touch-emulation checks; physical-device
+acceptance is not claimed. Tips can be shown for the current visit or explicitly
+kept visible across devices. Their revision does not replace the task library.

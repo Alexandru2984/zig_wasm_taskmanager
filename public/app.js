@@ -151,7 +151,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     if (taskWrite) resetUsage();
     if (taskWrite && taskLoadAbort) cancelTaskLoad(true);
     const options = { method, credentials: 'include', headers: {}, signal };
-    if (method === 'PUT' && (path.startsWith('/api/notifications/') || path === '/api/notification-preferences') && Number.isSafeInteger(version) && version >= 0) options.headers['If-Match'] = `"v${version}"`;
+    if (method === 'PUT' && (path.startsWith('/api/notifications/') || path === '/api/notification-preferences' || path === '/api/task-templates' || path === '/api/getting-started') && Number.isSafeInteger(version) && version >= 0) options.headers['If-Match'] = `"v${version}"`;
     if (conditional) {
         const expected = version ?? state.tasks.find(task => task.id === taskId)?.version;
         if (Number.isSafeInteger(expected) && expected >= 0) options.headers['If-Match'] = `"v${expected}"`;
@@ -293,7 +293,7 @@ async function checkAuth() {
 }
 
 function showLoggedIn(user) {
-    if (state.user !== user) { resetTaskComments(); resetNotifications(); }
+    if (state.user !== user) { resetTaskComments(); resetNotifications(); resetTaskTemplates(); resetGettingStarted(); }
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
     if (state.user !== user) resetTaskSearch(true);
@@ -312,6 +312,7 @@ function showLoggedIn(user) {
         state.savedViewContext = null;
     }
     state.user = user;
+    refreshGettingStarted();
     $('authButtons').classList.add('hidden');
     $('userMenu').classList.remove('hidden');
     $('workspaceBar').classList.remove('hidden');
@@ -358,6 +359,7 @@ function showLoggedOut() {
     resetComposer();
     resetTaskComments();
     resetNotifications();
+    resetTaskTemplates();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -368,6 +370,8 @@ function showLoggedOut() {
     resetTrash();
     $('toastRegion').replaceChildren();
     state.user = null;
+    resetGettingStarted();
+    refreshGettingStarted();
     $('mailDeliveryList').replaceChildren();
     $('mailDeliveryStatus').textContent = '';
     state.tasks = getAnonTasks();
@@ -849,6 +853,7 @@ async function loadWorkspaces() {
         resetComposer();
         resetTaskComments();
         resetNotifications();
+        resetTaskTemplates();
         let saved = null;
         try {
             saved = localStorage.getItem('workspaceId');
@@ -884,13 +889,16 @@ function renderWorkspaceBar() {
         ? 'What needs to be done?'
         : 'You have read-only access to this workspace';
     $('taskForm').querySelector('button[type="submit"]').disabled = !writable;
+    renderGettingStarted();
+    if (templateContext) templateControls();
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
     resetTaskComments();
     resetNotifications();
+    resetTaskTemplates();
     resetWorkspacePanel(true);
     resetMainView();
     resetUsage(true);
@@ -3132,6 +3140,10 @@ function showModal(id) {
 function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
+    if (id === 'taskTemplatesModal') {
+        if (!force && taskTemplatesDirty() && !window.confirm('Discard the template draft? A submitted request may still finish.')) return;
+        clearTaskTemplates();
+    }
     if (id === 'notificationsModal') {
         if (!force && notificationsDirty() && !window.confirm('Discard the notification preference draft? A submitted request may still finish.')) return;
         clearNotifications();
