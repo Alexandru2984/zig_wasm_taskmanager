@@ -131,3 +131,37 @@ strict and application date behavior is unchanged.
 CI now enables the template API/browser suites; its YAML parses locally.
 All 15 portable refusal checks pass for families 015 through 019 before state
 mutation. No remote CI run, push or separate fresh-host acceptance is claimed.
+
+## Production promotion — 2026-11-29
+
+At 13:00:21 UTC, `/opt/taskmanager/current` was atomically switched to
+`/opt/taskmanager/releases/20261129-193a6a4` and the service restarted. Its
+ReleaseSafe executable matches the final rehearsed SHA256 recorded above.
+Release files are root-owned and unwritable by the service identity. `.env`
+remains a symlink to the private runtime configuration, with no administrator
+credentials copied into release files or command arguments.
+
+A new protected `pre-migration.surql` export (41,019 bytes) and private migration
+log are retained beside the rehearsal export (root:root 0600, parent 0700).
+Migration 020 completed before promotion. The database-scoped runtime identity
+authenticated and was denied root administration.
+
+Candidate and recovery canaries passed readiness, private API refusal/no-store,
+headers and exact asset checks. Their runtime mount namespaces allowed reading
+the runtime config but denied the administrator config/Docker socket and writes
+to the executable. Guest Chromium loaded WASM without script errors; the
+candidate exposed all six starters and filled the composer without an API
+mutation. No production-account mutation or SMTP test was performed. Both
+canaries are stopped; all batch database/application test ports are free.
+
+Local production and public HTTPS checks passed: readiness, five private routes
+returning 401/no-store, CSP/HSTS/nosniff/frame-denial and HTML cache headers,
+eight exact stamped JS/CSS assets and the retained guest WASM. The service is
+active as `taskmanager`, has zero automatic restarts and retains its sandbox.
+Cloudflare/nginx configuration was not changed.
+
+Recovery is `/opt/taskmanager/releases/20261129-193a6a4-recovery`: the same
+020-aware backend with the preceding frontend. It is UI recovery, not an API
+kill switch or backend downgrade. Earlier unused staging metadata is retained
+privately as `staged-9508f41.json`; that candidate was never promoted. Prefer a
+020-aware forward fix and never restore a pre-migration export over later writes.
