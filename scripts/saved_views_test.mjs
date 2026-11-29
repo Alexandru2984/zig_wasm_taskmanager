@@ -132,7 +132,10 @@ await check('failed view cleanup rolls back account deletion and preserves its w
 });
 await check('account deletion defeats an already-authorized saved-view creation',async()=>{
     const f=await fixture(),event=`views_account_race_${run}`;
-    await sql(`DEFINE EVENT ${event} ON saved_view_sets WHEN $event = 'CREATE' AND $after.owner_id = ${f.member.id} THEN { FOR $n IN 0..48 { LET $unused = crypto::argon2::generate('isolated account and view race'); }; };`);
+    // Hold the view transaction while account password verification/cleanup runs.
+    // A wall-clock pause keeps the required deletion-winning schedule independent
+    // of relative hashing speed; success/refusal and orphan assertions stay strict.
+    await sql(`DEFINE EVENT ${event} ON saved_view_sets WHEN $event = 'CREATE' AND $after.owner_id = ${f.member.id} THEN { LET $pause = sleep(12s); };`);
     try{let finished=false;const pending=save(f,f.member).finally(()=>{finished=true;});await new Promise(r=>setTimeout(r,500));assert.equal(finished,false);
         assert.equal((await api(f.member,'/api/account','DELETE',{password})).status,200);assert.equal((await pending).status,409);assert.equal((await sql(`SELECT id FROM saved_view_sets WHERE owner_id = ${f.member.id};`)).length,0);
     }finally{await sql(`REMOVE EVENT ${event} ON saved_view_sets;`);}
