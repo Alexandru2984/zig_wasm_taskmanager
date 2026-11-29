@@ -387,7 +387,8 @@ try {
         (await m.locator('#board.hidden').count()) === 1 &&
         (await m.inputValue('#searchInput')) === 'b');
     await m.fill('#searchInput', '');
-    await m.click('body');
+    // Blurring must not click an unrelated filter at the body's center.
+    await m.locator('#searchInput').blur();
     await m.keyboard.press('b');
     await m.waitForTimeout(300);
 
