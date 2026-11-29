@@ -242,7 +242,12 @@ try {
     }
     await m.setViewportSize({ width: 320, height: 900 });
     await m.locator(`[data-act="edit"][data-id="${planned.id}"]`).first().click();
-    await m.locator('.task-edit [data-date-preset="monday"]').click();
+    // On Sundays tomorrow and next Monday are the same date. Choose a preset
+    // that actually changes the current value; a no-op correctly stays clean.
+    const editorPreset = await m.evaluate(current => ['monday', 'today', 'clear'].find(preset => {
+        const value = taskDatePreset(preset); return value !== null && value !== current;
+    }), plannedDate);
+    await m.locator(`.task-edit [data-date-preset="${editorPreset}"]`).click();
     record('editor quick scheduling captures an unsaved draft', await m.evaluate(id => taskDrafts.get(id)?.dirty === true, planned.id));
     record('date controls fit a 320px editor', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     record('date presets have touch-sized targets', await m.locator('.task-edit [data-date-preset="monday"]').evaluate(el => el.getBoundingClientRect().height >= 44));

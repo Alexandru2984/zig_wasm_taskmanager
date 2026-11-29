@@ -91,7 +91,7 @@ The temporary database was removed. Production was unchanged by the rehearsal.
 The same rehearsal also passed on 2026-11-24.
 
 Rehearsed ReleaseSafe executable SHA256:
-`13a8004d1a49be4258ee20926597ed3432ac0be1dcd2e72b6144204d7079c116`.
+`54567f2b995c368326379bc9b947fda6e148be0dc9a922ae70104d36b77678c2`.
 Guest WASM remains `415841ca46f4384c9254fc5fc9ea7c1ee54ac87e6d9cbde3feeeb9d790a12de9`.
 
 An existing saved-view/account-deletion race depended on relative Argon2 timing
@@ -111,3 +111,23 @@ the browser reject its entire library. Unit and API cases now cover Unicode-only
 blank names/titles and tags with nonbreaking-space edges, while preserving
 internal Unicode spaces. The 71-unit/14-template-API checks pass after the fix.
 Reference: [ECMAScript whitespace](https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space).
+
+## Regression completion — 2026-11-29
+
+Combined isolated ReleaseSafe runs passed template API 14, template browser 14,
+mentions API 22/browser 14, discussion API 23/browser 17, main view 16, team 21,
+ownership 25, saved views 31, archive 23, security 38, capacity/static boundary
+11, trash 15, pagination 16, task versions 18, search 19, general browser 91,
+quotas 17 and email outbox 20. The final template-only Unicode validation change
+was followed by 71 unit checks, another 14 API/14 template-browser run, the full
+91-check browser suite and quota/outbox checks. Its exact ReleaseSafe binary
+was rehearsed again on the restored copy before promotion.
+
+The date-editor browser fixture now chooses a preset different from its current
+value. On Sundays, tomorrow and next Monday both mean Monday; reselecting the
+same value correctly leaves the draft clean. The dirty-draft assertion remains
+strict and application date behavior is unchanged.
+
+CI now enables the template API/browser suites; its YAML parses locally.
+All 15 portable refusal checks pass for families 015 through 019 before state
+mutation. No remote CI run, push or separate fresh-host acceptance is claimed.

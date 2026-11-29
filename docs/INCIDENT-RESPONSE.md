@@ -29,6 +29,13 @@ this document does not claim alert delivery or an external responder exists.
 
 ## Operational rollback
 
+Migration 020 adds [personal task templates](TASK-TEMPLATES.md) and the
+getting-started preference. After personal data exists, use a 020-aware backend
+for complete account export/deletion. A preceding frontend paired with that
+backend is a UI recovery option; cached clients can still call the new APIs.
+Preserve later writes and prefer a 020-aware forward fix.
+
+
 Migration 019 adds [mentions and a private inbox](MENTIONS-INBOX.md). Once mentions or inbox rows
 exist, use a 019-aware backend for complete account/member cleanup and export.
 An older frontend with this backend is a UI recovery option, not an API kill
