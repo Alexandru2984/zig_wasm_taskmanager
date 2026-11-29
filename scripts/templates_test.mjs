@@ -56,7 +56,7 @@ await check('concurrent first writes have one winner and storage uniqueness',asy
  assert.equal((await sql(`SELECT id FROM personal_task_templates WHERE owner_id=${member.id};`)).length,1);assert.equal((await get(member)).data.version,1);
 });
 await check('IDs, text bytes, controls, enums and round-trippable unique tags are bounded',async()=>{
- const bad=[{id:'wrong'},{name:' '},{name:'x'.repeat(81)},{title:''},{title:'x'.repeat(501)},{title:'bad\nTitle'},{notes:'x'.repeat(5001)},{notes:'\u0000'},{priority:'urgent'},{due_preset:'yesterday'},{tags:['a,b']},{tags:[' untrimmed']},{tags:['x','x']},{tags:['x'.repeat(33)]},{tags:Array(13).fill('x')}];
+ const bad=[{id:'wrong'},{name:' '},{name:'\u00a0\ufeff'},{title:'\u2000'},{tags:['work\u00a0']},{name:'x'.repeat(81)},{title:''},{title:'x'.repeat(501)},{title:'bad\nTitle'},{notes:'x'.repeat(5001)},{notes:'\u0000'},{priority:'urgent'},{due_preset:'yesterday'},{tags:['a,b']},{tags:[' untrimmed']},{tags:['x','x']},{tags:['x'.repeat(33)]},{tags:Array(13).fill('x')}];
  for(const extra of bad)assert.equal((await put(admin,[template(extra)])).status,400);
  const dupe=template();assert.equal((await put(admin,[dupe,dupe])).status,400);assert.equal((await put(admin,Array.from({length:21},()=>template()))).status,400);
  assert.equal((await put(admin,[template({notes:'😀'.repeat(1250),tags:['ă'.repeat(16)]})])).status,200);

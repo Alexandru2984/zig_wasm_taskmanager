@@ -49,7 +49,7 @@ Execution evidence is appended only after verification.
 
 ## API verification
 
-70 unit tests, 37 smoke checks and 14 dedicated template/preference scenarios
+71 unit tests, 37 smoke checks and 14 dedicated template/preference scenarios
 pass with an isolated SurrealDB 3.2.4 and database EDITOR serving identity.
 Coverage includes owner isolation/forged metadata, exact ETags, parallel first
 writes, literal Unicode/query-shaped text, unique IDs/tags, encoded JSON budget,
@@ -78,3 +78,36 @@ Document/dialog client-vs-scroll widths pass at 320/390/768/1440 px in light and
 dark, with 44px actions. These are Chromium/touch-emulation checks; physical-device
 acceptance is not claimed. Tips can be shown for the current visit or explicitly
 kept visible across devices. Their revision does not replace the task library.
+
+## Migration rehearsal — 2026-11-29
+
+A fresh 41,019-byte protected export is retained at
+`/var/backups/taskmanager/20261129-templates-promotion/pre-deploy.surql`
+(root:root 0600 in a 0700 directory). Restoring into a new authenticated
+loopback database matched account/task/session counts. Running 020 twice
+preserved all 12 prior data tables, added exactly its migration marker and
+created an empty personal-template table with its unique owner index.
+The temporary database was removed. Production was unchanged by the rehearsal.
+The same rehearsal also passed on 2026-11-24.
+
+Rehearsed ReleaseSafe executable SHA256:
+`13a8004d1a49be4258ee20926597ed3432ac0be1dcd2e72b6144204d7079c116`.
+Guest WASM remains `415841ca46f4384c9254fc5fc9ea7c1ee54ac87e6d9cbde3feeeb9d790a12de9`.
+
+An existing saved-view/account-deletion race depended on relative Argon2 timing
+and allowed the save to commit before deletion. Its test event now holds that
+transaction with a fixed pause while password verification/cleanup runs. The
+required deletion-success, stale-save refusal and no-orphan assertions are
+unchanged. No production retry behavior was changed. See the official
+[SurrealQL sleep function](https://surrealdb.com/docs/reference/query-language/functions/database-functions/sleep)
+and [synchronous event transaction semantics](https://surrealdb.com/docs/reference/query-language/statements/define/event).
+
+## Template validation consistency
+
+Template names/titles must contain a non-whitespace character, using the same
+Unicode whitespace set as browser `String.trim`. Tag edges use that same rule.
+Previously an API-only nonbreaking-space label could pass the backend and make
+the browser reject its entire library. Unit and API cases now cover Unicode-only
+blank names/titles and tags with nonbreaking-space edges, while preserving
+internal Unicode spaces. The 71-unit/14-template-API checks pass after the fix.
+Reference: [ECMAScript whitespace](https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space).
