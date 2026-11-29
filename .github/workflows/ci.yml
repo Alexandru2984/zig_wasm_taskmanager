@@ -103,7 +103,9 @@ jobs:
 
   ui:
     name: Browser
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 has browser/dependency packages for Ubuntu 24.04.
+    # Keep the OS explicit so ubuntu-latest rollouts cannot break installation.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
 
     steps:
