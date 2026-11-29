@@ -98,6 +98,17 @@ try{
     await check('restart of the credential-free persistent database retains accounts and tasks',async()=>{
         await docker(['restart',dbId]);await main(['start',dir]);assert.equal((await tasks()).length,2);
     });
+    await check('start waits for a temporarily unavailable database and preserves existing rows',async()=>{
+        const before=await tasks();await docker(['stop',dbId]);
+        let finished=false;
+        // Handle both outcomes immediately; a pre-fix rejection must not become
+        // an unhandled promise while the fixture brings its database back.
+        const pending=main(['start',dir]).then(()=>({ok:true}),error=>({ok:false,error})).finally(()=>{finished=true;});
+        await new Promise(resolve=>setTimeout(resolve,1500));const finishedBeforeDatabase=finished;
+        await docker(['start',dbId]);const result=await pending;
+        assert.equal(finishedBeforeDatabase,false,'start must await database readiness');
+        assert.equal(result.ok,true,result.error?.message);assert.deepEqual(await tasks(),before);
+    });
     await check('a private export restores into a separate empty database with matching account/task/session counts',async()=>{
         await main(['backup',dir]);const latest=fs.readdirSync(dir).filter(x=>x.endsWith('.surql')).sort().at(-1);
         const restoreName=`taskmanager-portable-restore-${token}`,restorePort=await port(),restoreUser='restore_operator',restorePass=randomBytes(32).toString('hex');let started=false;

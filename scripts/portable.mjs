@@ -135,6 +135,9 @@ async function backup(dir,state,admin) {
     fs.renameSync(partial,destination);syncDirectory(dir);console.log(`Private local export created: ${path.basename(destination)} (${bytes} bytes)`);return destination;
 }
 async function startApp(dir,state,runtime) {
+    // Docker restart only waits for the container, not the database listener.
+    // Retry readiness GETs before issuing the one-shot authenticated SQL checks.
+    await waitReady(`http://127.0.0.1:${state.dbPort}/version`);
     await verifyRuntime(state,runtime);await compose(dir,state,['up','-d','--no-deps','--force-recreate','app']);
     await waitReady(`http://127.0.0.1:${state.appPort}/api/ready`,'ready');
 }
