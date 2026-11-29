@@ -111,7 +111,10 @@ await check('incoming transfer and recipient workspace creation share the quota 
 });
 async function delayedTransfer(f,concurrent,deleted=false) {
     const event=`ownership_delay_${run}_${serial}`;
-    await sql(`DEFINE EVENT ${event} ON TABLE workspaces WHEN $event = 'UPDATE' AND $after.id = ${f.ws} AND $after.owner_id = ${f.member.id} AND $before.owner_id != $after.owner_id THEN { FOR $n IN 0..48 { LET $unused = crypto::argon2::generate('synthetic-ownership-delay'); }; };`);
+    // Give the competing revocation/password/deletion transaction time to commit.
+    // Function-form sleep works with the database EDITOR identity and avoids
+    // making the intended ordering depend on relative password hashing speed.
+    await sql(`DEFINE EVENT ${event} ON TABLE workspaces WHEN $event = 'UPDATE' AND $after.id = ${f.ws} AND $after.owner_id = ${f.member.id} AND $before.owner_id != $after.owner_id THEN { LET $pause = sleep(12s); };`);
     try{let settled=false;const pending=transfer(f).finally(()=>{settled=true;});await new Promise(resolve=>setTimeout(resolve,500));assert.equal(settled,false);await concurrent();const result=await pending;assert.ok([400,403,404,409].includes(result.status),`unexpected delayed transfer status ${result.status}`);if(!deleted)await invariant(f,f.owner.id);}
     finally{await sql(`REMOVE EVENT ${event} ON TABLE workspaces;`);}
 }
