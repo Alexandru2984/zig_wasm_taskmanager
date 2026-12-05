@@ -496,6 +496,9 @@ select {
 .composer-heading > span { color: var(--text-faint); font-size: .75rem; }
 .collection-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 32px 0 16px; }
 .collection-heading h2 { font-size: 1.15rem; letter-spacing: -.035em; }
+.collection-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.collection-meta .stats { flex: 1; margin: 0; gap: 10px; }
+.collection-meta .task-refresh { margin: 0; }
 .collection-heading .view-switch { margin: 0; gap: 4px; }
 .view-switch .chip { border: 0; border-radius: 6px; background: transparent; min-height: 44px; gap: 7px; }
 .view-switch .chip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
@@ -2252,6 +2255,12 @@ kbd {
 /* Standalone account and error pages share the palette, without the app rail. */
 body.reset-page { padding-left: env(safe-area-inset-left); }
 @media (max-width: 34rem) {
+    .app-container { padding-top: 20px; }
+    .hero { margin-bottom: 20px; }
+    .hero-title { font-size: 1.65rem; }
+    .hero-subtitle, .composer-heading { display: none; }
+    .collection-heading { margin-top: 24px; }
+    .collection-meta .progress { flex: 0 0 48px; min-width: 32px; }
     .composer { padding: 8px; }
     .composer-row { gap: 2px; }
     .composer-row .btn { padding-inline: 12px; font-size: .75rem; }
