@@ -133,6 +133,7 @@ jobs:
           RUN_TEMPLATES_UI: '1'
           RUN_MENTIONS_UI: '1'
           RUN_COMMENTS_UI: '1'
+          RUN_RECOVERY_UI: '1'
           RUN_UI: '1'
           RUN_TEAM: '1'
           RUN_OWNERSHIP: '1'

@@ -119,7 +119,7 @@ try {
     await check('concurrent restarted workers deliver one lease over verified TLS', async () => {
         rejectMail = false; await sql(`UPDATE ${first.job} SET available_at = 0;`);
         const results = await Promise.all([worker(), worker()]); assert.ok(results.some(result => result.code === 0));
-        assert.equal(messages.length, 1, results.map(result => result.output.slice(-2000)).join('\n')); assert.match(messages[0], /invite_token=[a-f0-9]{64}/);
+        assert.equal(messages.length, 1, results.map(result => result.output.slice(-2000)).join('\n')); assert.match(messages[0], /\/#invite_token=[a-f0-9]{64}/);
         const row = await current(first.job); assert.equal(row.status, 'delivered'); assert.equal(row.attempts, 3); assert.equal(row.encrypted_payload, ''); assert.equal(row.secret_hash, '');
         await step(); assert.equal(messages.length, 1);
     });
@@ -215,6 +215,14 @@ try {
         await once(); assert.equal(messages.length,before); assert.equal((await current(task)).reminder_sent,false); assert.equal((await current(task)).reminder_attempts,0);
         await sql(`UPDATE ${workspace} SET archived = false;`); await once(); assert.equal(messages.length,before+1);assert.equal((await current(task)).reminder_sent,true);
         await once();assert.equal(messages.length,before+1);
+    });
+    await check('password recovery email uses a fragment credential instead of a request query', async () => {
+        // Inspect the real delivery from the supersession case above without
+        // issuing a fourth recovery request against the three-per-minute cap.
+        const message = messages.find(item => item.includes('reset-password.html'));
+        assert.ok(message, 'a real password recovery email was captured');
+        assert.match(message, /reset-password\.html#token=[a-f0-9]{64}/);
+        assert.ok(!message.includes('reset-password.html?token='));
     });
     console.log(`${passed} durable email checks passed`);
 } finally {

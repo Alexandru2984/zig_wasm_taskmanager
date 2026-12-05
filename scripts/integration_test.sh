@@ -195,6 +195,11 @@ if [ "${RUN_SECURITY:-0}" = 1 ]; then
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
         node scripts/security_test.mjs
 fi
+if [ "${RUN_RECOVERY_UI:-0}" = 1 ]; then
+    say "Password recovery, private invitation links and confirmed logout"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
+        node scripts/recovery_ui_test.mjs
+fi
 if [ "${RUN_CAPACITY:-0}" = 1 ]; then
     say "Bounded password work and request bodies"
     BASE_URL="http://127.0.0.1:$APP_PORT" node scripts/capacity_test.mjs
