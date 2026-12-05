@@ -911,7 +911,7 @@ function renderWorkspaceBar() {
     const writable = canWrite();
     $('taskInput').disabled = !writable;
     $('taskInput').placeholder = writable
-        ? 'What needs to be done?'
+        ? 'What’s the next thing to do?'
         : 'You have read-only access to this workspace';
     $('taskForm').querySelector('button[type="submit"]').disabled = !writable;
     renderGettingStarted();
@@ -1432,6 +1432,7 @@ function iconButton(label, symbol, className, dataset) {
     const paths = {
         '✏️': 'm15 4 5 5 M4 20l5-1L21 7l-4-4L5 15z',
         '🗑️': 'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+        '💬': 'M4 4h16v12H9l-5 4V4z M8 8h8 M8 12h5',
     };
     if (paths[symbol]) {
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1820,9 +1821,9 @@ function resolveTaskDraft(id, keepEdits) {
 
 function renderTasks() {
     const titles = { all: 'All tasks', active: 'Active tasks', today: 'Today', upcoming: 'Next 7 days', completed: 'Completed tasks', overdue: 'Overdue tasks', high: 'Priority tasks' };
-    $('collectionTitle').textContent = titles[state.filter] || 'All tasks';
     syncSavedViews();
     prepareMainView();
+    $('collectionTitle').textContent = titles[state.filter] || 'All tasks';
     const list = $('taskList');
     const completedList = $('completedTaskList');
     const completedSection = $('completedSection');
@@ -1958,12 +1959,12 @@ function renderCard(task, status) {
     if (task.priority === 'low') meta.appendChild(badge('Low', 'task-badge task-badge-low'));
     const due = formatDate(task.due_date);
     if (due) {
-        meta.appendChild(badge(`${isOverdue(task) ? '⚠️' : '📅'} ${due}`,
+        meta.appendChild(badge(`${isOverdue(task) ? 'Overdue: ' : ''}${due}`,
             `task-badge ${isOverdue(task) ? 'task-badge-overdue' : 'task-badge-due'}`));
     }
     for (const tag of task.tags || []) meta.appendChild(badge(tag, 'task-tag'));
     const assignee = memberName(task.assignee_id);
-    if (assignee) meta.appendChild(badge(`👤 ${assignee}`, 'task-assignee'));
+    if (assignee) meta.appendChild(badge(assignee, 'task-assignee'));
     const progress = subtaskProgress(task.id);
     if (progress) meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
     if (meta.childElementCount) li.appendChild(meta);

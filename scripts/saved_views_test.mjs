@@ -220,6 +220,7 @@ if(process.env.RUN_UI==='1'){
             const g=await fixture();await save(g);const page=await pageFor(g.owner);await page.waitForFunction(()=>!state.loading&&!mainView.timer);
             await page.locator('[data-act="edit"]').first().click();await page.fill('.task-edit [data-field="notes"]','Keep this draft');
             await page.click('#refreshViewsBtn');await page.waitForFunction(()=>savedViewSync.ready);assert.equal(await page.inputValue('.task-edit [data-field="notes"]'),'Keep this draft');
+            page.once('dialog',d=>d.dismiss());await page.click('[data-filter="active"]');assert.equal(await page.evaluate(()=>state.filter),'all');assert.equal(await page.locator('#collectionTitle').textContent(),'All tasks');assert.equal(await page.inputValue('.task-edit [data-field="notes"]'),'Keep this draft');
             page.once('dialog',d=>d.dismiss());await page.selectOption('#savedViews','focus');assert.equal(await page.inputValue('.task-edit [data-field="notes"]'),'Keep this draft');assert.equal(await page.inputValue('#savedViews'),'');assert.equal(await page.evaluate(()=>state.filter),'all');await page.context().close();
         });
         await check('saved-view flows have no browser execution errors',async()=>assert.deepEqual(errors,[]));
