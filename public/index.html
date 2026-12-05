@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
     <title>Zig Tasks — a fast, shared task manager</title>
-    <meta name="description" content="A fast task manager with shared workspaces, due dates, tags and priorities. Zig and Zap on the server, WebAssembly in the browser.">
+    <meta name="description" content="A considered space for your tasks. Plan your day, keep projects moving and work together with Zig Tasks.">
     <link rel="canonical" href="https://task.micutu.com/">
 
     <meta name="color-scheme" content="dark light">
-    <meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
-    <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#171d27" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Zig Tasks">
@@ -27,7 +27,8 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
-    <link rel="stylesheet" href="/style.css?v=9fa3db34">
+    <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/style.css?v=4b12a1dc">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -55,14 +56,68 @@
 <body>
     <a class="skip-link" href="#taskInput">Skip to content</a>
 
-    <nav class="navbar">
+    <aside class="workspace-rail" aria-label="Workspace navigation">
+        <a class="rail-brand nav-brand" href="/" aria-label="Zig Tasks home">
+            <span class="nav-logo" aria-hidden="true"><svg class="brand-mark" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h14L10 22h13M10 16h12" stroke="var(--on-accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="nav-title">Zig Tasks<span class="brand-period">.</span></span>
+        </a>
+        <div class="rail-workspace" id="guestWorkspace"><span class="workspace-initial" aria-hidden="true">P</span><div><strong>Personal space</strong><span>On this device</span></div></div>
+            <div class="workspace-bar hidden" id="workspaceBar">
+                <label class="sr-only" for="workspaceSelect">Workspace</label>
+                <select id="workspaceSelect" class="workspace-select"></select>
+                <span class="workspace-role" id="workspaceRole">owner</span>
+                <button class="icon-btn" type="button" data-action="open-workspace"
+                        aria-label="Workspace settings" title="Workspace settings">⚙</button>
+                <button class="icon-btn" type="button" data-action="new-workspace"
+                        aria-label="New workspace" title="New workspace">＋</button>
+            </div>
+
+
+        <p class="rail-label">Your workspace</p>
+                    <div class="filter-chips" id="filterChips" role="group" aria-label="Filter tasks">
+                        <button type="button" class="chip" data-filter="all" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v14H4z M4 10h16 M9 10v9"/></svg>
+                            All tasks <span class="chip-count" id="countAll">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="active" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-8 8 M12 4v8l5 3"/></svg>
+                            Active <span class="chip-count" id="countActive">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="today" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v15H5z M8 3v4 M16 3v4 M5 10h14 M9 14h2v2H9z"/></svg>
+                            Today <span class="chip-count" id="countToday">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="upcoming" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v15H5z M8 3v4 M16 3v4 M5 10h14 M9 15h6 M13 13l2 2-2 2"/></svg>
+                            Next 7 days <span class="chip-count" id="countUpcoming">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="completed" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11v1a8 8 0 1 1-5-7 M9 11l3 3 8-8"/></svg>
+                            Done <span class="chip-count" id="countDone">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="overdue" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4 3 20h18L12 4z M12 9v5 M12 17v.5"/></svg>
+                            Overdue <span class="chip-count" id="countOverdue">0</span>
+                        </button>
+                        <button type="button" class="chip" data-filter="high" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 21V4 M6 4h13l-3 5 3 5H6"/></svg>
+                            Priority <span class="chip-count" id="countHigh">0</span>
+                        </button>
+                    </div>
+
+        <div class="rail-tools">
+            <p class="rail-label">A starting point</p>
+            <div class="template-launchers"><button id="openTaskTemplates" type="button" class="btn btn-ghost btn-sm"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 3h12v14 M4 7h12v14H4z M7 11h6 M7 15h6"/></svg> Task templates</button><button id="showGettingStarted" type="button" class="btn btn-ghost btn-sm"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9a2 2 0 1 1 3 2c-1 .5-1 1-1 2 M12 16v.1"/></svg> Getting started</button></div>
+        </div>
+        <div class="rail-bottom" id="guestNote">
+            <span class="rail-note-icon" aria-hidden="true">↗</span>
+            <p>A little more connected.</p>
+            <span>Create an account to save across devices and work with your team.</span>
+            <button type="button" class="btn btn-secondary" data-action="show-modal" data-target="signupModal">Create your account</button>
+        </div>
+    </aside>
+
+    <nav class="navbar" aria-label="Account and appearance">
+        <div class="nav-location"><span>Workspace</span><span aria-hidden="true">/</span><strong>Overview</strong></div>
         <div class="nav-brand">
-            <span class="nav-logo" aria-hidden="true">🦎</span>
+            <span class="nav-logo" aria-hidden="true"><svg class="brand-mark" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 10h14L10 22h13M10 16h12" stroke="var(--on-accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <span class="nav-title">Zig Tasks</span>
         </div>
         <div class="nav-actions">
             <button class="icon-btn" id="themeToggle" type="button" aria-label="Switch theme" title="Switch theme">
-                <span class="theme-icon" id="themeIcon" aria-hidden="true">🌙</span>
+                <svg class="ui-icon theme-icon" id="themeIcon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 13a8 8 0 0 1-9-9 8 8 0 1 0 9 9Z"/></svg>
             </button>
 
             <div class="nav-auth" id="authButtons">
@@ -84,24 +139,24 @@
                         <div class="dropdown-header"><span id="userEmail">user@example.com</span></div>
                         <hr>
                         <button class="dropdown-item" role="menuitem" data-action="show-modal" data-target="profileModal">
-                            <span aria-hidden="true">👤</span> Profile
+                            <span aria-hidden="true">○</span> Profile
                         </button>
                         <button class="dropdown-item" role="menuitem" data-action="open-workspace">
-                            <span aria-hidden="true">👥</span> Workspace &amp; members
+                            <span aria-hidden="true">⊞</span> Workspace &amp; members
                         </button>
                         <button class="dropdown-item" role="menuitem" data-action="open-activity">
-                            <span aria-hidden="true">📜</span> Activity
+                            <span aria-hidden="true">≡</span> Activity
                         </button>
                         <button class="dropdown-item" role="menuitem" data-action="open-trash">
                             <span aria-hidden="true">↶</span> Task trash
                         </button>
                         <button class="dropdown-item" role="menuitem" data-action="open-usage">Workspace usage &amp; limits</button>
                         <button class="dropdown-item" role="menuitem" data-action="open-account">
-                            <span aria-hidden="true">🔐</span> Security &amp; data
+                            <span aria-hidden="true">◇</span> Security &amp; data
                         </button>
                         <hr>
                         <button class="dropdown-item dropdown-item-danger" role="menuitem" data-action="logout">
-                            <span aria-hidden="true">🚪</span> Log out
+                            <span aria-hidden="true">↪</span> Log out
                         </button>
                     </div>
                 </div>
@@ -111,45 +166,24 @@
 
     <div class="app-container">
         <header class="hero">
-            <h1 class="hero-title">Organize your day</h1>
-            <p class="hero-subtitle" id="heroSubtitle">A little clarity. A little progress. Every day.</p>
+            <div class="hero-copy"><h1 class="hero-title">Your work, in order.</h1>
+            <p class="hero-subtitle" id="heroSubtitle">A clear space for everything you want to get done.</p></div>
+            <div class="today-stamp"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v15H5z M8 3v4 M16 3v4 M5 10h14 M9 14h2v2H9z"/></svg><time id="workspaceDate"></time></div>
         </header>
 
-        <main class="main card" id="main">
-            <!-- Workspace switcher — only meaningful when signed in -->
-            <div class="workspace-bar hidden" id="workspaceBar">
-                <label class="sr-only" for="workspaceSelect">Workspace</label>
-                <select id="workspaceSelect" class="workspace-select"></select>
-                <span class="workspace-role" id="workspaceRole">owner</span>
-                <button class="icon-btn" type="button" data-action="open-workspace"
-                        aria-label="Workspace settings" title="Workspace settings">⚙️</button>
-                <button class="icon-btn" type="button" data-action="new-workspace"
-                        aria-label="New workspace" title="New workspace">＋</button>
-            </div>
-
+        <main class="main" id="main">
             <p id="workspaceArchiveNotice" class="archive-notice hidden" role="status">Archived workspace · Tasks are read-only. An owner or admin can unarchive it in Workspace settings. Access management and account-deletion rules still apply.</p>
 
-            <section id="gettingStartedPanel" class="getting-started" aria-labelledby="gettingStartedTitle" hidden>
-                <div class="getting-started-heading"><h2 id="gettingStartedTitle">Make room for what matters</h2><button id="hideGettingStarted" type="button" class="btn btn-ghost btn-sm">Hide tips</button></div>
-                <p>Start with a useful task, adjust it to your day and track it your way. Nothing is created until you press Add.</p>
-                <div class="getting-started-actions">
-                    <button id="starterChooseTemplate" type="button" class="btn btn-secondary">Choose a template</button>
-                    <button id="starterPlanTask" type="button" class="btn btn-ghost">Plan your first task</button>
-                    <button id="starterTryBoard" type="button" class="btn btn-ghost">Explore board view</button>
-                </div>
-                <p id="gettingStartedStatus" role="status"></p>
-                <div class="getting-started-actions"><button id="refreshGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Refresh tips preference</button><button id="keepGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Keep tips visible across devices</button></div>
-            </section>
-            <div class="template-launchers"><button id="openTaskTemplates" type="button" class="btn btn-ghost btn-sm">Task templates</button><button id="showGettingStarted" type="button" class="btn btn-ghost btn-sm">Getting started</button></div>
+            <div class="composer-heading"><h2>Add to your day</h2><span>One thing at a time.</span></div>
             <form class="composer" id="taskForm">
                 <div class="composer-row">
                     <input type="text" id="taskInput" class="composer-input"
-                           placeholder="What needs to be done?" autocomplete="off"
+                           placeholder="What’s the next thing to do?" autocomplete="off"
                            aria-label="Task title" maxlength="500" required>
                     <button class="icon-btn" type="button" id="composerToggle"
                             aria-expanded="false" aria-controls="composerDetails"
                             aria-label="More options" title="More options">⋯</button>
-                    <button type="submit" class="btn btn-primary">Add</button>
+                    <button type="submit" class="btn btn-primary"><span aria-hidden="true">＋</span> Add task</button>
                 </div>
 
                 <div class="composer-details" id="composerDetails" hidden>
@@ -177,12 +211,12 @@
                 </div>
             </form>
 
-            <div class="view-switch" role="group" aria-label="View">
-                <button type="button" class="chip" data-view="list" aria-pressed="true">☰ List</button>
-                <button type="button" class="chip" data-view="board" aria-pressed="false">▦ Board</button>
-                <button type="button" class="chip" id="selectModeBtn" aria-pressed="false">☑ Select</button>
-                <button type="button" class="chip" id="shortcutsBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">⌨</button>
-            </div>
+            <div class="collection-heading"><h2 id="collectionTitle">All tasks</h2><div class="view-switch" role="group" aria-label="View">
+                <button type="button" class="chip" data-view="list" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01"/></svg> List</button>
+                <button type="button" class="chip" data-view="board" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6v14H4z M14 5h6v9h-6z"/></svg> Board</button>
+                <button type="button" class="chip" id="selectModeBtn" aria-pressed="false">Select</button>
+                <button type="button" class="chip" id="shortcutsBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v12H3z M6 9h.01 M10 9h.01 M14 9h.01 M18 9h.01 M6 12h.01 M10 12h.01 M14 12h.01 M18 12h.01 M7 15h10"/></svg></button>
+            </div></div>
 
             <div class="bulk-bar hidden" id="bulkBar" role="region" aria-label="Bulk actions">
                 <span class="bulk-count"><strong id="bulkCount">0</strong> selected</span>
@@ -194,34 +228,11 @@
 
             <div class="toolbar">
                 <div class="search-wrap">
-                    <span class="search-icon" aria-hidden="true">🔎</span>
+                    <svg class="ui-icon search-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
                     <label class="sr-only" for="searchInput">Search tasks</label>
                     <input type="search" id="searchInput" placeholder="Search tasks, notes and tags" autocomplete="off">
                 </div>
                 <div class="toolbar-row">
-                    <div class="filter-chips" id="filterChips" role="group" aria-label="Filter tasks">
-                        <button type="button" class="chip" data-filter="all" aria-pressed="true">
-                            All <span class="chip-count" id="countAll">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="active" aria-pressed="false">
-                            Active <span class="chip-count" id="countActive">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="today" aria-pressed="false">
-                            Today <span class="chip-count" id="countToday">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="upcoming" aria-pressed="false">
-                            Next 7 days <span class="chip-count" id="countUpcoming">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="completed" aria-pressed="false">
-                            Done <span class="chip-count" id="countDone">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="overdue" aria-pressed="false">
-                            Overdue <span class="chip-count" id="countOverdue">0</span>
-                        </button>
-                        <button type="button" class="chip" data-filter="high" aria-pressed="false">
-                            High <span class="chip-count" id="countHigh">0</span>
-                        </button>
-                    </div>
                     <label class="sr-only" for="sortSelect">Sort by</label>
                     <select id="sortSelect" class="sort-select">
                         <option value="created_desc">Newest first</option>
@@ -233,13 +244,13 @@
                 </div>
                 <div class="filter-chips hidden" id="tagChips" role="group" aria-label="Filter by tag"></div>
                 <p id="moreTagsNotice" class="modal-desc hidden">Showing the 50 most-used tags. Use an exact tag below for any other tag.</p>
-                <form id="exactTagForm" class="exact-tag-form">
+                <details class="tag-filter-panel"><summary>Filter by tag</summary><form id="exactTagForm" class="exact-tag-form">
                     <label for="exactTagInput">Exact tag</label>
                     <input id="exactTagInput" type="text" maxlength="128" placeholder="Tag name; blank clears filter">
                     <button type="submit" class="btn btn-ghost btn-sm">Apply tag</button>
-                </form>
+                </form></details>
                 <details class="saved-view-panel">
-                <summary>Saved views <span>Keep your everyday filters handy</span></summary>
+                <summary>Saved views <span>Your everyday filters</span></summary>
                 <div class="saved-view-controls">
                     <label class="sr-only" for="savedViews">Saved views</label>
                     <select id="savedViews"><option value="">Saved views</option></select>
@@ -288,7 +299,7 @@
             <div class="board hidden" id="board" aria-label="Task board"></div>
 
             <div class="empty-state" id="emptyState">
-                <div class="empty-icon" aria-hidden="true">📝</div>
+                <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 160 128" fill="none"><rect x="26" y="23" width="84" height="93" rx="8" class="empty-back" transform="rotate(-10 26 23)"/><rect x="43" y="12" width="84" height="104" rx="8" class="empty-paper"/><path d="M62 43h44 M62 57h35 M62 71h44 M62 85h26" class="empty-lines"/><circle cx="122" cy="96" r="22" class="empty-seal"/><path d="m112 96 7 7 13-14" class="empty-check"/></svg></div>
                 <h3 id="emptyTitle">No tasks yet</h3>
                 <p id="emptyText">Add one above to get started.</p>
             </div>
@@ -296,7 +307,7 @@
             <section class="completed-section hidden" id="completedSection" aria-label="Completed tasks">
                 <h2 class="section-title">
                     <button type="button" class="section-toggle" id="completedToggle" aria-expanded="true">
-                        <span aria-hidden="true">✅</span> Completed
+                        Completed
                         <span class="chip-count" id="completedSectionCount">0</span>
                         <span aria-hidden="true" id="completedChevron">▾</span>
                     </button>
@@ -308,11 +319,23 @@
                 <span id="taskPageStatus" class="pagination-status" role="status" tabindex="-1"></span>
                 <button type="button" class="btn btn-secondary btn-sm" id="tasksNext">Next</button>
             </nav>
+
+            <section id="gettingStartedPanel" class="getting-started" aria-labelledby="gettingStartedTitle" hidden>
+                <div class="getting-started-heading"><h2 id="gettingStartedTitle">Start with one task</h2><button id="hideGettingStarted" type="button" class="btn btn-ghost btn-sm">Hide tips</button></div>
+                <p>Add a task below, or use a template for a project you already have in mind.</p>
+                <div class="getting-started-actions">
+                    <button id="starterChooseTemplate" type="button" class="btn btn-secondary">Choose a template</button>
+                    <button id="starterPlanTask" type="button" class="btn btn-ghost">Plan your first task</button>
+                    <button id="starterTryBoard" type="button" class="btn btn-ghost">Explore board view</button>
+                </div>
+                <p id="gettingStartedStatus" role="status"></p>
+                <div class="getting-started-actions"><button id="refreshGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Refresh tips preference</button><button id="keepGettingStarted" type="button" class="btn btn-ghost btn-sm" hidden>Keep tips visible across devices</button></div>
+            </section>
         </main>
 
         <footer class="footer">
-            <p>Built with <span aria-hidden="true">⚡</span> in Zig</p>
-            <p>Zap server · WebAssembly front end</p>
+            <p>Zig Tasks<span class="brand-period">.</span> A place to make progress.</p>
+            <button type="button" class="footer-shortcuts" data-action="show-modal" data-target="shortcutsModal">Keyboard shortcuts <kbd>?</kbd></button>
         </footer>
     </div>
 
@@ -799,7 +822,7 @@
     </div>
 
     <script src="/task-dates.js?v=ac6abc0d"></script>
-    <script src="/app.js?v=32f1641a"></script>
+    <script src="/app.js?v=f41b6dfc"></script>
     <script src="/task-templates.js?v=15389f08"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>

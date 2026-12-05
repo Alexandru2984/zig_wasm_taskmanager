@@ -834,6 +834,8 @@ fn serveStatic(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !
         "image/svg+xml"
     else if (std.mem.eql(u8, ext, ".ico"))
         "image/x-icon"
+    else if (std.mem.eql(u8, ext, ".woff2"))
+        "font/woff2"
     else
         "application/octet-stream";
 

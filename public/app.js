@@ -223,7 +223,11 @@ function currentTheme() {
 
 function updateThemeIcon() {
     const icon = $('themeIcon');
-    if (icon) icon.textContent = currentTheme() === 'dark' ? '🌙' : '☀️';
+    const dark = currentTheme() === 'dark';
+    icon?.querySelector('path')?.setAttribute('d', dark
+        ? 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v2 M12 20v2 M2 12h2 M20 12h2 M5 5l1.5 1.5 M17.5 17.5 19 19 M5 19l1.5-1.5 M17.5 6.5 19 5'
+        : 'M20 13a8 8 0 0 1-9-9 8 8 0 1 0 9 9Z');
+    $('themeToggle')?.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`);
 }
 
 function applyTheme(theme) {
@@ -231,7 +235,7 @@ function applyTheme(theme) {
     if (theme === 'light' || theme === 'dark') {
         root.setAttribute('data-theme', theme);
     } else {
-        root.removeAttribute('data-theme');
+        root.setAttribute('data-theme', systemTheme());
     }
     updateThemeIcon();
 }
@@ -251,7 +255,19 @@ function initTheme() {
         saved = localStorage.getItem('theme');
     } catch (_) { /* ignore */ }
     if (saved === 'light' || saved === 'dark') applyTheme(saved);
-    else updateThemeIcon();
+    else applyTheme(systemTheme());
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        let preference = null;
+        try { preference = localStorage.getItem('theme'); } catch (_) { /* unavailable */ }
+        if (preference !== 'light' && preference !== 'dark') applyTheme(systemTheme());
+    });
+}
+
+function renderWorkspaceDate() {
+    const date = new Date();
+    const stamp = $('workspaceDate');
+    stamp.dateTime = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    stamp.textContent = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'long' }).format(date);
 }
 
 // ============ FORM HELPERS ============
@@ -316,6 +332,8 @@ function showLoggedIn(user) {
     $('authButtons').classList.add('hidden');
     $('userMenu').classList.remove('hidden');
     $('workspaceBar').classList.remove('hidden');
+    $('guestWorkspace').classList.add('hidden');
+    $('guestNote').classList.add('hidden');
 
     const initial = (user.name || '?').charAt(0).toUpperCase();
     $('userName').textContent = user.name;
@@ -326,10 +344,9 @@ function showLoggedIn(user) {
     $('profileAvatar').textContent = initial;
     $('profileNameInput').value = user.name;
     const subtitle = $('heroSubtitle');
-    subtitle.textContent = `Signed in as ${user.email}`;
-    // The line is clipped with an ellipsis when it does not fit, so keep the
-    // full address reachable on hover and to assistive tech.
-    subtitle.title = user.email;
+    subtitle.textContent = `Welcome back, ${user.name || 'there'}. Make room for your next step.`;
+    // Keep the complete greeting available when a long name is clipped.
+    subtitle.title = subtitle.textContent;
 
     renderVerifiedBadge(user);
 }
@@ -383,7 +400,9 @@ function showLoggedOut() {
     $('authButtons').classList.remove('hidden');
     $('userMenu').classList.add('hidden');
     $('workspaceBar').classList.add('hidden');
-    $('heroSubtitle').textContent = 'A little clarity. A little progress. Every day.';
+    $('guestWorkspace').classList.remove('hidden');
+    $('guestNote').classList.remove('hidden');
+    $('heroSubtitle').textContent = 'A clear space for everything you want to get done.';
     $('heroSubtitle').removeAttribute('title');
     closeDropdown();
     setLoading(false);
@@ -1404,7 +1423,20 @@ function iconButton(label, symbol, className, dataset) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = className;
-    btn.textContent = symbol;
+    const paths = {
+        '✏️': 'm15 4 5 5 M4 20l5-1L21 7l-4-4L5 15z',
+        '🗑️': 'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+    };
+    if (paths[symbol]) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('class', 'ui-icon');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', paths[symbol]);
+        svg.append(path);
+        btn.append(svg);
+    } else btn.textContent = symbol;
     btn.setAttribute('aria-label', label);
     btn.title = label;
     Object.assign(btn.dataset, dataset);
@@ -1477,7 +1509,7 @@ function renderTaskItem(task) {
     if (due) {
         const overdue = isOverdue(task);
         meta.appendChild(badge(
-            `${overdue ? '⚠️' : '📅'} ${due}`,
+            `${overdue ? 'Overdue: ' : ''}${due}`,
             `task-badge ${overdue ? 'task-badge-overdue' : 'task-badge-due'}`,
         ));
     }
@@ -1491,10 +1523,10 @@ function renderTaskItem(task) {
     }
 
     const assignee = memberName(task.assignee_id);
-    if (assignee) meta.appendChild(badge(`👤 ${assignee}`, 'task-assignee'));
+    if (assignee) meta.appendChild(badge(assignee, 'task-assignee'));
 
     if (task.recurrence && task.recurrence !== 'none') {
-        meta.appendChild(badge(`🔁 ${task.recurrence}`, 'task-badge'));
+        meta.appendChild(badge(`↻ ${task.recurrence}`, 'task-badge'));
     }
 
     const progress = subtaskProgress(task.id);
@@ -1781,6 +1813,8 @@ function resolveTaskDraft(id, keepEdits) {
 }
 
 function renderTasks() {
+    const titles = { all: 'All tasks', active: 'Active tasks', today: 'Today', upcoming: 'Next 7 days', completed: 'Completed tasks', overdue: 'Overdue tasks', high: 'Priority tasks' };
+    $('collectionTitle').textContent = titles[state.filter] || 'All tasks';
     syncSavedViews();
     prepareMainView();
     const list = $('taskList');
@@ -3690,6 +3724,8 @@ async function loadMembersForLabels() {
 
 document.addEventListener('DOMContentLoaded', async () => {
     initTheme();
+    renderWorkspaceDate();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) renderWorkspaceDate(); });
     try {
         const savedView = localStorage.getItem('view');
         if (savedView === 'board' || savedView === 'list') state.view = savedView;
