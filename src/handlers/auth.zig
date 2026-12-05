@@ -504,6 +504,10 @@ pub fn handleLogout(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     if (token_opt) |token| {
         db.deleteSession(req_alloc, token) catch |err| {
             log.warn("Failed to delete session: {}", .{err});
+            // A cleared browser cookie does not revoke a copied session token.
+            // Keep the cookie available for a retry until revocation succeeds.
+            try http.jsonError(r, 503, "Sign-out could not be confirmed. Please retry.");
+            return;
         };
     }
 

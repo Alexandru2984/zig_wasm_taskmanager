@@ -470,7 +470,13 @@ async function handleLogin(e) {
 
 async function logout() {
     closeDropdown();
-    await api('/api/auth/logout', { method: 'POST', quiet: true });
+    const user = state.user;
+    const { ok } = await api('/api/auth/logout', { method: 'POST', quiet: true });
+    if (state.user !== user) return;
+    if (!ok) {
+        toast('Sign-out could not be confirmed. Please retry.', 'error');
+        return;
+    }
     showLoggedOut();
     await loadTasks();
     toast('Signed out', 'success');
