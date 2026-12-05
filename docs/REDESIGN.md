@@ -4,6 +4,8 @@ The interface is a task workspace first: navigation at the side, a single
 composer and a collection with its own tools. The desktop rail becomes a
 horizontally scrollable filter strip on smaller screens. There is one set of
 filter controls and counters, so their state stays consistent at every size.
+On phones, the introductory copy yields to the composer and task collection;
+counts and refresh share a row to bring the first task into the initial view.
 
 ## Visual direction
 

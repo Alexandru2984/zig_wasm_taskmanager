@@ -239,6 +239,9 @@ Main endpoint groups:
 ## Security
 
 Security controls are documented in [SECURITY.md](SECURITY.md).
+The [December security audit](docs/AUDIT-2026-12-05.md) records the current
+remediations, verification evidence and open findings. Visual changes and
+the responsive workspace layout are described in [the redesign notes](docs/REDESIGN.md).
 
 Current controls include:
 

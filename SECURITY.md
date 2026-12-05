@@ -59,6 +59,8 @@ Primary attacker capabilities:
 
 ## Known Limitations
 
+Current review and remaining findings: [audit, 2026-12-05](docs/AUDIT-2026-12-05.md).
+
 - A database EDITOR is scoped to one database, not one tenant. Authorization
   remains application-enforced; a compromised runtime can access all accounts
   and tasks in that database. SMTP secrets are also readable by the service.
@@ -83,6 +85,23 @@ Primary attacker capabilities:
   not disaster recovery. See the dated audit and delivery plan.
 
 ## Availability budgets
+
+- Whole-account exports admit one request at a time per process and at most
+  three per account per minute. Contention returns 503 with `Retry-After: 2`;
+  account throttling returns 429 with `Retry-After: 60`. One export still
+  materializes its collections in memory; these controls do not establish a
+  maximum export size or replace streaming and database timeouts.
+
+New password-reset and invitation emails carry their tokens in URL fragments,
+so the browser does not send them in the page request. The client captures
+and removes them from the visible URL. Older query-string links still work,
+and their initial request can still reach access logs; no retroactive log
+cleanup is claimed. Recovery pages use `no-referrer` and `noindex`.
+
+Logout reports success only after server-side session deletion. A revocation
+failure returns 503, retains the cookie for retry, and keeps the UI signed in
+with an explicit error. Clearing a browser cookie alone would leave a copied
+token usable.
 
 Task discussions require current workspace membership on each page. Mutations
 share actor/workspace fences with revocation, archive, trash and account
