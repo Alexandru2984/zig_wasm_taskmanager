@@ -180,9 +180,11 @@ pub var task_read_limiter: ?RateLimiter = null;
 pub var task_search_limiter: ?RateLimiter = null;
 pub var workspace_invite_limiter: ?RateLimiter = null;
 pub var password_change_limiter: ?RateLimiter = null;
+pub var account_export_limiter: ?RateLimiter = null;
 
 /// Initialize all rate limiters
 pub fn initAll(allocator: std.mem.Allocator) void {
+    account_export_limiter = RateLimiter.init(allocator, .{ .max_requests = 3, .window_seconds = 60 });
     // Login: 5 attempts per minute
     login_limiter = RateLimiter.init(allocator, .{ .max_requests = 5, .window_seconds = 60 });
     // Login per account/email: slows distributed credential stuffing.
@@ -219,6 +221,7 @@ pub fn initAll(allocator: std.mem.Allocator) void {
 
 /// Cleanup all rate limiters
 pub fn cleanupAll() void {
+    if (account_export_limiter) |*l| l.cleanup();
     if (login_limiter) |*l| l.cleanup();
     if (login_account_limiter) |*l| l.cleanup();
     if (signup_limiter) |*l| l.cleanup();
@@ -271,6 +274,8 @@ pub fn stopCleanupThread() void {
 /// Cleanup all rate limiters
 pub fn deinitAll() void {
     stopCleanupThread();
+    if (account_export_limiter) |*l| l.deinit();
+    account_export_limiter = null;
 
     if (login_limiter) |*l| l.deinit();
     if (login_account_limiter) |*l| l.deinit();

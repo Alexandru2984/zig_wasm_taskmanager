@@ -7,6 +7,10 @@ const auth = @import("../services/auth.zig");
 const http = @import("../util/http.zig");
 const rate_limiter = @import("../util/rate_limiter.zig");
 
+// Whole-account exports materialize multiple collections. Admit one at a time
+// instead of allowing an authenticated client to multiply that memory cost.
+var export_budget = @import("../util/auth_budget.zig").Budget{ .limit = 1 };
+
 pub fn listMailDeliveries(r: zap.Request, a: std.mem.Allocator) !void {
     const user = http.getCurrentUserId(a, r) orelse {
         try http.jsonError(r, 401, "Not authenticated");
@@ -152,6 +156,20 @@ pub fn exportData(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         try http.jsonError(r, 401, "Not authenticated");
         return;
     };
+
+    if (!export_budget.acquire()) {
+        r.setHeader("Retry-After", "2") catch {};
+        try http.jsonError(r, 503, "An account export is in progress. Please retry shortly.");
+        return;
+    }
+    defer export_budget.release();
+    if (rate_limiter.account_export_limiter) |*limiter| {
+        if (!limiter.isAllowed(user_id)) {
+            r.setHeader("Retry-After", "60") catch {};
+            try http.jsonError(r, 429, "Too many account exports. Please wait 1 minute.");
+            return;
+        }
+    }
 
     const user_result = db.getUserById(req_alloc, user_id) catch {
         try http.jsonError(r, 500, "Failed to load account");
