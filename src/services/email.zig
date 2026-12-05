@@ -344,7 +344,7 @@ pub fn sendPasswordResetEmail(allocator: std.mem.Allocator, to_email: []const u8
         return error.MissingAppBaseUrl;
     };
     const trimmed = std.mem.trimRight(u8, base_url, "/");
-    const reset_link = try std.fmt.allocPrint(allocator, "{s}/reset-password.html?token={s}", .{ trimmed, token });
+    const reset_link = try std.fmt.allocPrint(allocator, "{s}/reset-password.html#token={s}", .{ trimmed, token });
     defer allocator.free(reset_link);
 
     const subject = "Reset your password - Task Manager";
@@ -404,7 +404,7 @@ pub fn sendWorkspaceInviteEmail(
         return error.MissingAppBaseUrl;
     };
     const trimmed = std.mem.trimRight(u8, base_url, "/");
-    const invite_link = try std.fmt.allocPrint(allocator, "{s}/?invite_token={s}", .{ trimmed, token });
+    const invite_link = try std.fmt.allocPrint(allocator, "{s}/#invite_token={s}", .{ trimmed, token });
     defer allocator.free(invite_link);
 
     const subject = "Workspace invitation - Task Manager";

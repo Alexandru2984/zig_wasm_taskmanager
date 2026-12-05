@@ -2918,34 +2918,49 @@ async function revokeInvite(inviteId) {
 
 // ---- Accepting an invitation ----
 //
-// The invitation email links to /?invite_token=… . Nothing read that parameter
-// before, so every invitation the backend could send was unusable: the link
-// opened the app and the token was silently discarded.
+// New emails use /#invite_token=… so the credential is not sent to web logs.
+// Previously issued query links remain supported.
 
+let inviteTokenInMemory = null;
 function pendingInviteToken() {
-    const fromUrl = new URLSearchParams(window.location.search).get('invite_token');
-    if (fromUrl) return fromUrl;
+    const url = new URL(window.location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const fromUrl = fragment.get('invite_token') || url.searchParams.get('invite_token');
+    if (fragment.has('invite_token') || url.searchParams.has('invite_token')) {
+        if (fromUrl && /^[a-f0-9]{64}$/i.test(fromUrl)) stashInviteToken(fromUrl);
+        fragment.delete('invite_token');
+        url.searchParams.delete('invite_token');
+        url.hash = fragment.toString();
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+    if (inviteTokenInMemory) return inviteTokenInMemory;
     try {
-        return sessionStorage.getItem('inviteToken');
+        const stored = sessionStorage.getItem('inviteToken');
+        return stored && /^[a-f0-9]{64}$/i.test(stored) ? stored : null;
     } catch (_) {
         return null;
     }
 }
 
 function stashInviteToken(token) {
+    inviteTokenInMemory = token;
     try {
         sessionStorage.setItem('inviteToken', token);
-    } catch (_) { /* private mode: the URL still carries it */ }
+    } catch (_) { /* retained in memory for this visit */ }
 }
 
 function clearInviteToken() {
+    inviteTokenInMemory = null;
     try {
         sessionStorage.removeItem('inviteToken');
     } catch (_) { /* ignore */ }
     const url = new URL(window.location.href);
-    if (url.searchParams.has('invite_token')) {
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (url.searchParams.has('invite_token') || fragment.has('invite_token')) {
         url.searchParams.delete('invite_token');
-        window.history.replaceState({}, '', url.pathname + url.search);
+        fragment.delete('invite_token');
+        url.hash = fragment.toString();
+        window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     }
 }
 
@@ -3723,6 +3738,7 @@ async function loadMembersForLabels() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+    pendingInviteToken();
     initTheme();
     renderWorkspaceDate();
     document.addEventListener('visibilitychange', () => { if (!document.hidden) renderWorkspaceDate(); });
