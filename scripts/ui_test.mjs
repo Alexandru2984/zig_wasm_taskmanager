@@ -151,7 +151,7 @@ try {
 
     // ---------- Signed in ----------
     const email = `uitest${Date.now()}@example.com`;
-    await m.click('[data-target="signupModal"]');
+    await m.click('#authButtons [data-target="signupModal"]');
     await m.waitForSelector('#signupModal:not([hidden])');
     await m.fill('#signupName', "Siobhán O'Brien");
     await m.fill('#signupEmail', email);
