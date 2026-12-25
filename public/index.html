@@ -28,7 +28,7 @@
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
     <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css?v=e9715af2">
+    <link rel="stylesheet" href="/style.css?v=87eb02b7">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -214,6 +214,7 @@
             <div class="collection-heading"><h2 id="collectionTitle">All tasks</h2><div class="view-switch" role="group" aria-label="View">
                 <button type="button" class="chip" data-view="list" aria-pressed="true"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01"/></svg> List</button>
                 <button type="button" class="chip" data-view="board" aria-pressed="false"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h6v14H4z M14 5h6v9h-6z"/></svg> Board</button>
+                <button type="button" class="chip" id="openPlanner" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v14H4z M8 3v6 M16 3v6 M4 11h16 M8 15h2 M14 15h2"/></svg> Plan</button>
                 <button type="button" class="chip" id="selectModeBtn" aria-pressed="false">Select</button>
                 <button type="button" class="chip" id="shortcutsBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18v12H3z M6 9h.01 M10 9h.01 M14 9h.01 M18 9h.01 M6 12h.01 M10 12h.01 M14 12h.01 M18 12h.01 M7 15h10"/></svg></button>
             </div></div>
@@ -629,6 +630,66 @@
         </div>
     </div>
 
+    <div class="modal" id="plannerModal" role="dialog" aria-modal="true" aria-labelledby="plannerTitle" hidden>
+        <div class="modal-overlay" data-action="hide-modal" data-target="plannerModal"></div>
+        <div class="modal-content planner-modal-content">
+            <button type="button" class="modal-close" data-action="hide-modal" data-target="plannerModal" aria-label="Close planner">×</button>
+            <h2 id="plannerTitle" tabindex="-1">Planning</h2>
+            <p class="modal-desc" id="plannerScope"></p>
+            <div class="planner-controls">
+                <div class="planner-modes" role="group" aria-label="Planning view">
+                    <button class="chip" type="button" data-planner-mode="month" aria-pressed="true">Month</button>
+                    <button class="chip" type="button" data-planner-mode="week" aria-pressed="false">Week</button>
+                    <button class="chip" type="button" data-planner-mode="day" aria-pressed="false">Day</button>
+                    <button class="chip" type="button" data-planner-mode="unscheduled" aria-pressed="false">Unscheduled</button>
+                </div>
+                <div class="planner-filter">
+                    <label class="sr-only" for="plannerFilter">Task status</label>
+                    <select id="plannerFilter"><option value="all">All statuses</option><option value="active">Active</option><option value="done">Completed</option></select>
+                    <button class="btn btn-ghost btn-sm" type="button" id="plannerRefresh">Refresh</button>
+                </div>
+            </div>
+            <div class="planner-period" id="plannerPeriodControls">
+                <div class="planner-period-nav">
+                    <button type="button" class="btn btn-ghost btn-sm" id="plannerPreviousPeriod" aria-label="Previous period">‹</button>
+                    <h3 id="plannerPeriod"></h3>
+                    <button type="button" class="btn btn-ghost btn-sm" id="plannerNextPeriod" aria-label="Next period">›</button>
+                </div>
+                <div class="planner-jump">
+                    <button type="button" class="btn btn-secondary btn-sm" id="plannerToday">Today</button>
+                    <label class="sr-only" for="plannerJumpDate">Jump to date</label>
+                    <input type="date" id="plannerJumpDate" min="1970-01-01" max="9998-12-31">
+                </div>
+            </div>
+            <div class="planner-result-bar">
+                <p id="plannerStatus" role="status" tabindex="-1" aria-live="polite"></p>
+                <nav aria-label="Planning result pages" class="planner-pagination">
+                    <button type="button" class="btn btn-ghost btn-sm" id="plannerPreviousPage" disabled>Previous page</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="plannerNextPage" disabled>Next page</button>
+                </nav>
+            </div>
+            <p id="plannerNotice" class="planner-notice" role="status" aria-live="polite"></p>
+            <div class="planner-layout" id="plannerLayout">
+                <div id="plannerCalendar" class="planner-calendar" aria-label="Calendar days"></div>
+                <section id="plannerAgenda" class="planner-agenda" aria-labelledby="plannerAgendaTitle">
+                    <div class="planner-agenda-heading"><h3 id="plannerAgendaTitle"></h3><button type="button" class="btn btn-ghost btn-sm" id="plannerOpenDay" hidden>Open day</button></div>
+                    <div id="plannerAgendaItems"></div>
+                </section>
+            </div>
+            <form id="plannerDateForm" class="planner-date-form" hidden>
+                <div><h3 id="plannerEditTitle"></h3><p id="plannerEditCurrent" class="planner-meta"></p></div>
+                <div class="planner-date-input"><label for="plannerDueInput">Due date and time (your timezone)</label><input id="plannerDueInput" type="datetime-local"></div>
+                <p id="plannerMoveStatus" role="status" aria-live="polite"></p>
+                <div class="planner-form-actions">
+                    <button class="btn btn-primary btn-sm" type="submit" id="plannerSaveDate">Save date</button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="plannerClearDate">Remove date</button>
+                    <button class="btn btn-secondary btn-sm" type="button" id="plannerReviewDate" hidden>Review current task</button>
+                    <button class="btn btn-ghost btn-sm" type="button" id="plannerCancelEdit">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Logical task storage, separate from physical VPS disk usage. -->
     <div class="modal" id="usageModal" role="dialog" aria-modal="true" aria-labelledby="usageTitle" hidden>
         <div class="modal-overlay" data-action="hide-modal" data-target="usageModal"></div>
@@ -821,12 +882,13 @@
         </div>
     </div>
 
-    <script src="/task-dates.js?v=ac6abc0d"></script>
-    <script src="/app.js?v=b787258d"></script>
+    <script src="/task-dates.js?v=456cba98"></script>
+    <script src="/app.js?v=d6037b3f"></script>
     <script src="/task-templates.js?v=15389f08"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>
     <script src="/task-view.js?v=b8cacdf1"></script>
     <script src="/saved-views.js?v=bc7505e3"></script>
+    <script src="/task-planner.js?v=b0a4e2ce"></script>
 </body>
 </html>

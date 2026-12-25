@@ -30,6 +30,10 @@ systemd-sandboxed VPS deployment.
   refreshes. See [bounded main view](docs/TASK-VIEW.md).
 - A Kanban board alongside the list, with drag-and-drop on pointer devices and
   arrow buttons everywhere else.
+- [Planning](docs/PLANNER.md): a monthly calendar, weekly and daily agendas,
+  an unscheduled backlog, and date rescheduling by drag-and-drop or an
+  accessible date/time editor. Signed-in planning uses bounded server pages
+  scoped to the current workspace; guest planning uses the existing WASM store.
 - [Private saved views](docs/SAVED-VIEWS.md) per account/workspace across devices,
   with explicit refresh, conflict-safe save/delete and opt-in device import.
   Guest views stay local; teammates do not receive your search text.
@@ -158,13 +162,14 @@ See [durable email operations](docs/DURABLE-EMAIL.md) before upgrading an existi
 
 ```bash
 ./scripts/check.sh            # formatting, build, unit tests
-node scripts/date_presets_test.mjs # calendar boundaries and four timezones
+node scripts/date_presets_test.mjs # date presets, planning ranges and four timezones
 ./scripts/integration_test.sh # API against a throwaway SurrealDB
 npm ci
 node scripts/mail_ops_test.mjs
 RUN_MAIN_VIEW=1 RUN_SECURITY=1 RUN_TRASH=1 RUN_PAGINATION=1 RUN_VERSIONS=1 RUN_SEARCH=1 RUN_QUOTAS=1 RUN_UI=1 RUN_OUTBOX=1 ./scripts/integration_test.sh # isolated full suite
 RUN_CAPACITY=1 ./scripts/integration_test.sh # password admission, body size, static containment
 RUN_COMMENTS=1 RUN_COMMENTS_UI=1 ./scripts/integration_test.sh # discussion API, lifecycle and browser
+RUN_PLANNER_UI=1 ./scripts/integration_test.sh # calendar, agenda, deadline editing and scope checks
 node scripts/schema_guard_test.mjs # refuse older portable families before mutation
 ```
 
@@ -289,8 +294,8 @@ docker-compose.yml      SurrealDB service (app deployed separately)
 Signed-in **Find tasks** provides [global server search](docs/TASK-SEARCH.md)
 with status, priority, assignment, tag and due-date filters, five sorts and
 bounded pages. Includes subtasks and other accessible workspaces; previews
-recheck current access. This is separate from the main workspace's local
-filters/counts and does not yet replace its complete-workspace loading.
+recheck current access. The main workspace uses its own bounded list and board
+pages, and Planning uses workspace-scoped date-range searches.
 
 Current audit and delivery plan: [security audit](docs/AUDIT-2026-09-06.md),
 [product implementation](docs/PRODUCT-IMPLEMENTATION.md),

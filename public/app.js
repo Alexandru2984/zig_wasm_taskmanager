@@ -149,6 +149,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     }
     if (taskWrite) resetTaskSearch(true);
     if (taskWrite) resetUsage();
+    if (taskWrite) invalidatePlannerRead();
     if (taskWrite && taskLoadAbort) cancelTaskLoad(true);
     const options = { method, credentials: 'include', headers: {}, signal };
     if (method === 'PUT' && (path.startsWith('/api/notifications/') || path === '/api/notification-preferences' || path === '/api/task-templates' || path === '/api/getting-started') && Number.isSafeInteger(version) && version >= 0) options.headers['If-Match'] = `"v${version}"`;
@@ -180,6 +181,7 @@ async function api(path, { method = 'GET', body = null, quiet = false, signal, v
     if (taskWrite && state.user === requestUser && state.currentWorkspaceId === requestWorkspace) {
         if (taskLoadAbort) cancelTaskLoad(true);
         resetTaskSearch(true); resetUsage();
+        invalidatePlannerRead();
     }
 
     let data = null;
@@ -309,6 +311,7 @@ async function checkAuth() {
 }
 
 function showLoggedIn(user) {
+    if (state.user !== user) resetPlanner();
     if (state.user !== user) { resetTaskComments(); resetNotifications(); resetTaskTemplates(); resetGettingStarted(); }
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
@@ -373,6 +376,7 @@ function renderVerifiedBadge(user) {
 }
 
 function showLoggedOut() {
+    resetPlanner();
     resetComposer();
     resetTaskComments();
     resetNotifications();
@@ -875,6 +879,7 @@ async function loadWorkspaces() {
     state.workspaces = data;
     queueMicrotask(refreshNotificationSummary);
     if (!state.workspaces.some(w => w.id === state.currentWorkspaceId)) {
+        resetPlanner();
         resetComposer();
         resetTaskComments();
         resetNotifications();
@@ -919,8 +924,9 @@ function renderWorkspaceBar() {
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || plannerDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
+    resetPlanner();
     resetTaskComments();
     resetNotifications();
     resetTaskTemplates();
@@ -3196,6 +3202,10 @@ function showModal(id) {
 function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
+    if (id === 'plannerModal') {
+        if (!force && plannerDirty() && !window.confirm('Discard the deadline draft? A submitted change may still finish.')) return;
+        clearPlanner();
+    }
     if (id === 'taskTemplatesModal') {
         if (!force && taskTemplatesDirty() && !window.confirm('Discard the template draft? A submitted request may still finish.')) return;
         clearTaskTemplates();
@@ -3718,6 +3728,7 @@ function bindActions() {
     bindComposer();
     bindViewSwitch();
     bindBoard();
+    bindPlanner();
 }
 
 // ============ INIT ============
