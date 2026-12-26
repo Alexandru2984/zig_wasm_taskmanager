@@ -37,6 +37,10 @@ systemd-sandboxed VPS deployment.
 - [Task effort](docs/TASK-EFFORT.md): estimates, cumulative logged time, manual
   additions and corrections, and a stopwatch with an explicit save. Available
   from the list, board and subtasks, including guests.
+- [Dependencies and milestones](docs/TASK-RELATIONSHIPS.md): direct task
+  prerequisites, cycle-safe edits, completion checks, and a paginated milestone
+  view with prerequisite progress in the planner. Supported in workspace and
+  guest tasks.
 - [Private saved views](docs/SAVED-VIEWS.md) per account/workspace across devices,
   with explicit refresh, conflict-safe save/delete and opt-in device import.
   Guest views stay local; teammates do not receive your search text.
@@ -174,6 +178,7 @@ RUN_CAPACITY=1 ./scripts/integration_test.sh # password admission, body size, st
 RUN_COMMENTS=1 RUN_COMMENTS_UI=1 ./scripts/integration_test.sh # discussion API, lifecycle and browser
 RUN_PLANNER_UI=1 ./scripts/integration_test.sh # calendar, agenda, deadline editing and scope checks
 RUN_EFFORT=1 RUN_EFFORT_UI=1 ./scripts/integration_test.sh # effort migration, API and browser checks
+RUN_RELATIONSHIPS=1 RUN_RELATIONSHIPS_UI=1 ./scripts/integration_test.sh # dependency graph, milestones and browser
 node scripts/schema_guard_test.mjs # refuse older portable families before mutation
 ```
 

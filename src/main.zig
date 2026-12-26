@@ -722,12 +722,25 @@ fn handleApi(r: zap.Request, path: []const u8, req_alloc: std.mem.Allocator) !vo
             try r.sendBody("{\"error\": \"Invalid ID\"}");
             return;
         }
-        const task_id = http.decodePathSegment(req_alloc, raw_task_id) orelse {
+        const relationship_suffix = "/relationships";
+        const relationships = std.mem.endsWith(u8, raw_task_id, relationship_suffix);
+        const id_segment = if (relationships) raw_task_id[0 .. raw_task_id.len - relationship_suffix.len] else raw_task_id;
+        const task_id = http.decodePathSegment(req_alloc, id_segment) orelse {
             try http.jsonError(r, 400, "Invalid ID");
             return;
         };
         if (!@import("db/http_client.zig").validRecordIdFor(task_id, "tasks")) {
             try http.jsonError(r, 400, "Invalid task ID");
+            return;
+        }
+
+        if (relationships) {
+            if (!std.mem.eql(u8, req_method, "GET")) {
+                r.setHeader("Allow", "GET") catch {};
+                try http.jsonError(r, 405, "Method not allowed");
+                return;
+            }
+            try tasks_handler.getTaskRelationships(r, task_id, req_alloc);
             return;
         }
 

@@ -116,6 +116,23 @@ if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0
         });'
     apply_migrations
 fi
+if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    # Simulate the previous schema before applying the relationship migration.
+    curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
+        -H 'Accept: application/json' --data-binary '
+        REMOVE FIELD milestone ON tasks;
+        REMOVE FIELD prerequisite_ids ON tasks;
+        DELETE schema_migrations WHERE version = "022_task_relationships";
+        CREATE users:relationship_legacy SET name = "Legacy relationship fixture", email = "legacy-relationship@example.invalid", password_hash = "reset-required", email_verified = true;
+        CREATE workspaces:relationship_legacy SET name = "Legacy relationship fixture", owner_id = users:relationship_legacy;
+        CREATE workspace_members SET user_id = users:relationship_legacy, workspace_id = workspaces:relationship_legacy, role = "owner";
+        CREATE tasks:relationship_legacy SET user_id = users:relationship_legacy, workspace_id = workspaces:relationship_legacy, title = "Existing task", notes = "Preserved notes";' \
+        "http://127.0.0.1:$DB_PORT/sql" | node -e '
+        let s=""; process.stdin.on("data", x => s+=x); process.stdin.on("end", () => {
+            if (JSON.parse(s).some(r => r.status !== "OK")) process.exit(1);
+        });'
+    apply_migrations
+fi
 curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
     -H 'Accept: application/json' --data-binary \
     'DEFINE USER itapp ON DATABASE PASSWORD "integration-only-app" ROLES EDITOR;' \
@@ -257,6 +274,11 @@ if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0
     say "Task estimates and time tracking"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
         RUN_EFFORT_UI="${RUN_EFFORT_UI:-${RUN_UI:-0}}" node scripts/effort_test.mjs
+fi
+if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    say "Task dependencies and milestones"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
+        RUN_RELATIONSHIPS_UI="${RUN_RELATIONSHIPS_UI:-${RUN_UI:-0}}" node scripts/relationships_test.mjs
 fi
 if [ "${RUN_QUOTAS:-0}" = 1 ]; then
     say "Transactional task quotas, usage and synthetic mixed load"

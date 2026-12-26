@@ -27,6 +27,10 @@ pub const HttpError = error{
     ParentDeleted,
     StaleTask,
     WorkspaceArchived,
+    DependencyCycle,
+    DependencyLimit,
+    DependencyBlocked,
+    DependencyUnavailable,
 };
 
 /// Database config
@@ -147,6 +151,10 @@ fn validateSurrealResponse(allocator: std.mem.Allocator, raw_response: []const u
                 if (result != .string) continue;
                 if (std.mem.indexOf(u8, result.string, "APP_STALE_TASK") != null) return HttpError.StaleTask;
                 if (std.mem.indexOf(u8, result.string, "APP_ARCHIVED") != null) return HttpError.WorkspaceArchived;
+                if (std.mem.indexOf(u8, result.string, "APP_DEPENDENCY_CYCLE") != null) return HttpError.DependencyCycle;
+                if (std.mem.indexOf(u8, result.string, "APP_DEPENDENCY_LIMIT") != null) return HttpError.DependencyLimit;
+                if (std.mem.indexOf(u8, result.string, "APP_DEPENDENCY_BLOCKED") != null) return HttpError.DependencyBlocked;
+                if (std.mem.indexOf(u8, result.string, "APP_DEPENDENCY_UNAVAILABLE") != null) return HttpError.DependencyUnavailable;
                 if (std.mem.indexOf(u8, result.string, "APP_TASK_QUOTA") != null) return HttpError.TaskQuotaExceeded;
                 if (std.mem.indexOf(u8, result.string, "APP_TEXT_QUOTA") != null) return HttpError.TextQuotaExceeded;
                 if (std.mem.indexOf(u8, result.string, "APP_WORKSPACE_QUOTA") != null) return HttpError.WorkspaceQuotaExceeded;

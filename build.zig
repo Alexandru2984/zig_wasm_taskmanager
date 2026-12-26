@@ -70,6 +70,11 @@ pub fn build(b: *std.Build) void {
         "setTaskEffort",
         "getTaskEstimate",
         "getTaskTracked",
+        "getPrerequisiteBuffer",
+        "setTaskRelationships",
+        "getTaskMilestone",
+        "getTaskPrerequisiteCount",
+        "getTaskPrerequisite",
         "allocString",
         "freeString",
     };

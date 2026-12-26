@@ -73,9 +73,10 @@ function openPlanner() {
 }
 
 function plannerStartRange() {
-    planner.range = planner.mode === 'unscheduled' ? null : plannerRange(planner.mode, planner.anchor);
+    const milestones = planner.mode === 'milestones';
+    planner.range = planner.mode === 'unscheduled' || milestones ? null : plannerRange(planner.mode, planner.anchor);
     const query = { workspace_id: planner.session.workspace, status: $('plannerFilter').value,
-        limit: PLANNER_PAGE_SIZE, sort: planner.range ? 'due_asc' : 'created_desc', due: planner.range ? 'range' : 'none' };
+        limit: PLANNER_PAGE_SIZE, sort: planner.range || milestones ? 'due_asc' : 'created_desc', due: planner.range ? 'range' : milestones ? 'any' : 'none', milestones_only: milestones };
     if (planner.range) {
         query.due_from = Math.max(0, +planner.range.start);
         query.due_before = +planner.range.end;
@@ -94,6 +95,8 @@ function validPlannerTask(task, session) {
 }
 
 function plannerMatchesPeriod(task, query) {
+    if (query.milestones_only && !task.milestone) return false;
+    if (query.due === 'any') return true;
     if (query.due === 'none') return !task.due_date;
     const due = task.due_date ? +new Date(task.due_date) : NaN;
     return due >= query.due_from && due < query.due_before;
@@ -101,12 +104,17 @@ function plannerMatchesPeriod(task, query) {
 
 function plannerGuestPage(page) {
     const query = planner.query;
-    const tasks = getAnonTasks().filter(task => plannerMatchesPeriod(task, query) &&
+    const allTasks = getAnonTasks();
+    const tasks = allTasks.filter(task => plannerMatchesPeriod(task, query) &&
         (query.status === 'all' || (query.status === 'done' ? !!task.completed : !task.completed)));
     tasks.sort((a, b) => query.due === 'none' ? Number(b.id) - Number(a.id) :
-        (+new Date(a.due_date) - +new Date(b.due_date)) || Number(a.id) - Number(b.id));
+        ((a.due_date ? +new Date(a.due_date) : Number.MAX_SAFE_INTEGER) - (b.due_date ? +new Date(b.due_date) : Number.MAX_SAFE_INTEGER)) || Number(a.id) - Number(b.id));
     planner.localTotal = tasks.length;
     planner.rows = tasks.slice(page * PLANNER_PAGE_SIZE, (page + 1) * PLANNER_PAGE_SIZE);
+    if (query.milestones_only) {
+        const done = new Set(allTasks.filter(task => task.completed).map(task => task.id));
+        planner.rows = planner.rows.map(task => ({ ...task, prerequisites_done: taskPrerequisiteIds(task).filter(id => done.has(id)).length }));
+    }
     planner.page = page; planner.loaded = true;
     planner.next = (page + 1) * PLANNER_PAGE_SIZE < tasks.length ? true : null;
 }
@@ -135,7 +143,7 @@ async function loadPlannerPage(page = 0, fresh = false) {
     if (!result.ok || !Array.isArray(data?.items) || data.items.length > PLANNER_PAGE_SIZE ||
         !Number.isSafeInteger(data.as_of) || data.as_of <= 0 || (planner.asOf !== null && planner.asOf !== data.as_of) ||
         !(data.next_cursor === null || typeof data.next_cursor === 'string' && data.next_cursor.length > 0 && data.next_cursor.length <= 8192 && data.items.length > 0) ||
-        data.items.some(task => !validPlannerTask(task, session) || !plannerMatchesPeriod(task, planner.query)) ||
+        data.items.some(task => !validPlannerTask(task, session) || !plannerMatchesPeriod(task, planner.query) || (planner.query.milestones_only && (!Number.isSafeInteger(task.prerequisites_done) || task.prerequisites_done < 0 || task.prerequisites_done > taskPrerequisiteIds(task).length))) ||
         new Set(data.items.map(task => task.id)).size !== data.items.length) {
         planner.error = result.data?.error || 'Planning did not load. Refresh to try again.';
         if ([403, 404].includes(result.status)) {
@@ -160,6 +168,7 @@ function plannerDateTitle(date) {
 
 function plannerPeriodTitle() {
     if (planner.mode === 'unscheduled') return 'Tasks without a deadline';
+    if (planner.mode === 'milestones') return 'Workspace milestones';
     if (planner.mode === 'day') return plannerDateTitle(plannerDay(planner.anchor));
     const format = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
     if (planner.mode === 'week') return `${format.format(planner.range.start)} – ${format.format(plannerAddDays(planner.range.end, -1))}`;
@@ -172,6 +181,7 @@ function plannerStatusText() {
     if (planner.error) return planner.error;
     if (!planner.loaded) return 'Refresh to load planning.';
     const count = planner.rows.length;
+    if (planner.mode === 'milestones') return `${count} milestone${count === 1 ? '' : 's'} shown${plannerPartial() ? ` · Page ${planner.page + 1}. ${planner.next ? 'More milestones available.' : 'Last page.'}` : '.'}`;
     if (plannerPartial()) return `Page ${planner.page + 1} · ${count} tasks shown. ${planner.next ? 'More tasks available.' : 'Last page.'} Dates show this page only.${planner.page >= 199 && planner.next ? ' Choose a shorter period to continue.' : ''}`;
     return `${count} ${planner.mode === 'unscheduled' ? 'unscheduled' : 'scheduled'} ${count === 1 ? 'task' : 'tasks'}${planner.mode === 'unscheduled' ? '' : ' in this period'}.`;
 }
@@ -189,10 +199,13 @@ function plannerRenderRow(task) {
     const text = document.createElement('div');
     const title = document.createElement('div'); title.className = `planner-task-title${task.completed ? ' completed' : ''}`; title.textContent = task.title;
     const meta = document.createElement('p'); meta.className = 'planner-meta';
-    const details = [task.parent_id ? 'Subtask' : '', task.due_date ? formatDate(task.due_date) : 'No deadline', STATUS_LABEL[taskStatus(task)], task.priority === 'high' ? 'High priority' : '', isOverdue(task) ? 'Overdue' : '', taskEffortSummary(task)].filter(Boolean);
+    const required = taskPrerequisiteIds(task).length;
+    const progress = required && Number.isSafeInteger(task.prerequisites_done) ? `${task.prerequisites_done}/${required} prerequisites done` : required ? `${required} prerequisite${required === 1 ? '' : 's'}` : '';
+    const details = [task.milestone ? '◆ Milestone' : '', task.parent_id ? 'Subtask' : '', task.due_date ? formatDate(task.due_date) : 'No deadline', STATUS_LABEL[taskStatus(task)], progress, task.priority === 'high' ? 'High priority' : '', isOverdue(task) ? 'Overdue' : '', taskEffortSummary(task)].filter(Boolean);
     meta.textContent = details.join(' · '); text.append(title, meta);
     const actions = document.createElement('div'); actions.className = 'planner-row-actions';
     actions.append(plannerMakeAction('Open task', 'open-task', task.id));
+    if (task.milestone || required) actions.append(plannerMakeAction('Dependencies', 'relationships', task.id));
     if (plannerWritable()) actions.append(plannerMakeAction('Reschedule', 'reschedule', task.id));
     row.append(text, actions); return row;
 }
@@ -202,7 +215,7 @@ function plannerRenderList(tasks) {
     for (const task of tasks) list.appendChild(plannerRenderRow(task));
     if (!tasks.length) {
         const empty = document.createElement('li'); empty.className = 'planner-empty';
-        empty.textContent = plannerPartial() ? 'No tasks on this page.' : planner.mode === 'unscheduled' ? 'No unscheduled tasks.' : 'No scheduled tasks.';
+        empty.textContent = plannerPartial() ? 'No tasks on this page.' : planner.mode === 'unscheduled' ? 'No unscheduled tasks.' : planner.mode === 'milestones' ? 'No milestones match these filters.' : 'No scheduled tasks.';
         list.appendChild(empty);
     }
     return list;
@@ -231,7 +244,7 @@ function plannerRenderCalendar() {
         for (const task of tasks.slice(0, 2)) {
             const event = document.createElement('button'); event.type = 'button';
             event.className = `planner-event${task.priority === 'high' ? ' high' : ''}${task.completed ? ' completed' : ''}`;
-            event.textContent = task.title; event.title = task.title; event.dataset.plannerTask = String(task.id);
+            event.textContent = task.milestone ? `◆ ${task.title}` : task.title; event.title = task.milestone ? `Milestone: ${task.title}` : task.title; event.dataset.plannerTask = String(task.id);
             event.dataset.planAction = 'open-task'; event.dataset.task = String(task.id); event.disabled = plannerBusy();
             event.draggable = plannerWritable() && !plannerBusy(); events.appendChild(event);
         }
@@ -245,8 +258,8 @@ function plannerRenderAgenda() {
     if (planner.mode === 'month') {
         $('plannerAgendaTitle').textContent = plannerDateTitle(plannerDay(planner.selected));
         content.appendChild(plannerRenderList(plannerForDay(planner.selected)));
-    } else if (planner.mode === 'unscheduled') {
-        $('plannerAgendaTitle').textContent = 'Unscheduled tasks';
+    } else if (planner.mode === 'unscheduled' || planner.mode === 'milestones') {
+        $('plannerAgendaTitle').textContent = planner.mode === 'milestones' ? 'Milestones' : 'Unscheduled tasks';
         content.appendChild(plannerRenderList(planner.rows));
     } else {
         $('plannerAgendaTitle').textContent = planner.mode === 'week' ? 'Weekly agenda' : 'Daily agenda';
@@ -281,7 +294,7 @@ function renderPlannerEdit() {
 
 function renderPlanner() {
     if (!plannerCurrent()) return;
-    const busy = plannerBusy(), month = planner.mode === 'month', scheduled = planner.mode !== 'unscheduled';
+    const busy = plannerBusy(), month = planner.mode === 'month', scheduled = planner.mode !== 'unscheduled' && planner.mode !== 'milestones';
     $('plannerPeriod').textContent = planner.range || !scheduled ? plannerPeriodTitle() : '';
     $('plannerPeriodControls').hidden = !scheduled;
     $('plannerJumpDate').value = planner.anchor;
@@ -435,6 +448,9 @@ function bindPlanner() {
         if (!action || plannerBusy()) return;
         const task = plannerTask(action.dataset.task);
         if (action.dataset.planAction === 'open-task') openPlannerTask(task);
+        if (action.dataset.planAction === 'relationships' && task && plannerDiscardEdit() && leaveMainDrafts()) {
+            hideModal('plannerModal', true); openTaskRelationships(task.id);
+        }
         if (action.dataset.planAction === 'reschedule') beginPlannerEdit(task);
     });
     $('plannerDueInput').addEventListener('input', event => { if (planner.edit) planner.edit.value = event.target.value; });

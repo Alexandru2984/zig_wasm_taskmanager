@@ -313,6 +313,7 @@ async function checkAuth() {
 function showLoggedIn(user) {
     if (state.user !== user) resetPlanner();
     if (state.user !== user) resetTaskEffort();
+    if (state.user !== user) resetTaskRelationships();
     if (state.user !== user) { resetTaskComments(); resetNotifications(); resetTaskTemplates(); resetGettingStarted(); }
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
@@ -379,6 +380,7 @@ function renderVerifiedBadge(user) {
 function showLoggedOut() {
     resetPlanner();
     resetTaskEffort();
+    resetTaskRelationships();
     resetComposer();
     resetTaskComments();
     resetNotifications();
@@ -673,7 +675,7 @@ function wasmReadStr(ptr, len) {
 const priorityToCode = (p) => (p === 'high' ? 1 : p === 'low' ? 2 : 0);
 const priorityFromCode = (c) => (c === 1 ? 'high' : c === 2 ? 'low' : 'normal');
 
-function wasmAddTask(title, dueDate, priority, notes = '', tags = [], estimate = 0, tracked = 0) {
+function wasmAddTask(title, dueDate, priority, notes = '', tags = [], estimate = 0, tracked = 0, milestone = false) {
     const t = wasmStr(title);
     const d = wasmStr(dueDate || '');
     const n = wasmStr(notes || '');
@@ -686,6 +688,7 @@ function wasmAddTask(title, dueDate, priority, notes = '', tags = [], estimate =
     );
     wasm.freeString();
     if (id) wasm.setTaskEffort(id, effortMinutes(estimate), effortMinutes(tracked));
+    if (id && milestone) wasm.setTaskRelationships(id, true, 0);
     return id;
 }
 
@@ -717,6 +720,8 @@ function wasmGetTasks() {
             priority: priorityFromCode(wasm.getTaskPriority(id)),
             estimate_minutes: wasm.getTaskEstimate(id),
             tracked_minutes: wasm.getTaskTracked(id),
+            milestone: Boolean(wasm.getTaskMilestone(id)),
+            prerequisite_ids: Array.from({ length: wasm.getTaskPrerequisiteCount(id) }, (_, index) => wasm.getTaskPrerequisite(id, index)),
             notes: wasmReadStr(wasm.getTaskNotes(id), wasm.getTaskNotesLen(id)),
             tags: tags ? tags.split(',').filter(Boolean) : [],
             created_at: null,
@@ -728,7 +733,8 @@ function wasmGetTasks() {
 function readSnapshot() {
     try {
         const s = localStorage.getItem('localTasks');
-        return s ? JSON.parse(s) : [];
+        const snapshot = s ? JSON.parse(s) : [];
+        return Array.isArray(snapshot) ? snapshot : [];
     } catch (_) {
         return [];
     }
@@ -736,10 +742,14 @@ function readSnapshot() {
 
 function writeSnapshot(tasks) {
     try {
+        // Snapshot-local indexes survive WASM ID reassignment on reload and
+        // are remapped when a permanently removed guest task leaves the list.
+        const indexes = new Map(tasks.map((task, index) => [task.id ?? index, index]));
         localStorage.setItem('localTasks', JSON.stringify(tasks.map(t => ({
             title: t.title, completed: t.completed, due_date: t.due_date,
             priority: t.priority, notes: t.notes, tags: t.tags,
             estimate_minutes: effortMinutes(t.estimate_minutes), tracked_minutes: effortMinutes(t.tracked_minutes),
+            milestone: Boolean(t.milestone), prerequisite_ids: guestPrerequisiteIds(t).filter(id => indexes.has(id)).map(id => indexes.get(id)),
         }))));
         return true;
     } catch (_) { return false; /* quota or private mode */ }
@@ -753,24 +763,32 @@ function hydrateAnon() {
     if (!wasmReady()) return;
     suppressRender = true;
     wasm.clearAll();
-    for (const t of readSnapshot()) {
-        const id = wasmAddTask(t.title, t.due_date, t.priority, t.notes, t.tags, t.estimate_minutes, t.tracked_minutes);
+    const snapshot = readSnapshot(), ids = [];
+    for (const t of snapshot) {
+        const id = t && typeof t.title === 'string' ? wasmAddTask(t.title, t.due_date, t.priority, t.notes, t.tags, t.estimate_minutes, t.tracked_minutes, t.milestone) : 0;
+        ids.push(id);
         if (id && t.completed) wasm.toggleTask(id);
     }
+    // All tasks and their historical completion state must exist before a
+    // dependency can be resolved, including links to later snapshot entries.
+    snapshot.forEach((task, index) => {
+        if (ids[index]) wasmSetRelationships(ids[index], Boolean(task.milestone), guestPrerequisiteIds(task).map(id => ids[id]).filter(Boolean));
+    });
     suppressRender = false;
 }
 
 function getAnonTasks() {
     if (wasmReady()) return wasmGetTasks();
     return readSnapshot().map((t, i) => ({
-        id: i, notes: '', tags: [], created_at: null, ...t,
+        notes: '', tags: [], created_at: null, ...t, id: i,
+        milestone: Boolean(t?.milestone), prerequisite_ids: guestPrerequisiteIds(t),
     }));
 }
 
-function anonAdd(title, dueDate, priority, notes = '', tags = [], estimate = 0) {
+function anonAdd(title, dueDate, priority, notes = '', tags = [], estimate = 0, milestone = false) {
     suppressRender = true;
     if (wasmReady()) {
-        if (!wasmAddTask(title, dueDate, priority, notes, tags, estimate)) {
+        if (!wasmAddTask(title, dueDate, priority, notes, tags, estimate, 0, milestone)) {
             suppressRender = false;
             toast('Guest storage holds up to 200 tasks. Remove a task before adding another.', 'error');
             return false;
@@ -778,7 +796,7 @@ function anonAdd(title, dueDate, priority, notes = '', tags = [], estimate = 0) 
         if (!persistAnon()) toast('Task created for this session. Browser storage is unavailable.', 'info');
     } else {
         const snap = readSnapshot();
-        snap.push({ title, completed: false, due_date: dueDate, priority, notes, tags, estimate_minutes: estimate, tracked_minutes: 0 });
+        snap.push({ title, completed: false, due_date: dueDate, priority, notes, tags, estimate_minutes: estimate, tracked_minutes: 0, milestone, prerequisite_ids: [] });
         if (!writeSnapshot(snap)) {
             suppressRender = false;
             toast('Could not save this task to browser storage.', 'error');
@@ -827,28 +845,31 @@ function anonSetEffort(id, estimate, tracked) {
 
 function anonToggle(id) {
     suppressRender = true;
-    if (wasmReady()) {
-        wasm.toggleTask(Number(id));
-        persistAnon();
-    } else {
-        const snap = readSnapshot();
-        const item = snap[Number(id)];
-        if (item) { item.completed = !item.completed; writeSnapshot(snap); }
-    }
-    suppressRender = false;
+    try {
+        if (wasmReady()) {
+            if (!wasm.toggleTask(Number(id))) return false;
+            if (!persistAnon()) toast('Task updated for this session. Browser storage is unavailable.', 'info');
+            return true;
+        }
+        const snap = readSnapshot(), item = snap[Number(id)];
+        if (!item || (!item.completed && guestPrerequisiteIds(item).some(required => !snap[required]?.completed))) return false;
+        item.completed = !item.completed;
+        return writeSnapshot(snap);
+    } finally { suppressRender = false; }
 }
 
 function anonDelete(id) {
     suppressRender = true;
-    if (wasmReady()) {
-        wasm.deleteTask(Number(id));
-        persistAnon();
-    } else {
-        const snap = readSnapshot();
-        snap.splice(Number(id), 1);
-        writeSnapshot(snap);
-    }
-    suppressRender = false;
+    try {
+        if (wasmReady()) {
+            if (!wasm.deleteTask(Number(id))) return false;
+            if (!persistAnon()) toast('Task removed for this session. Browser storage is unavailable.', 'info');
+            return true;
+        }
+        const snap = getAnonTasks();
+        if (!snap.some(task => task.id === Number(id))) return false;
+        return writeSnapshot(snap.filter(task => task.id !== Number(id)));
+    } finally { suppressRender = false; }
 }
 
 async function initWasm() {
@@ -862,12 +883,13 @@ async function initWasm() {
                 js_renderTasks: () => { if (!suppressRender) loadTasks(); },
             },
         };
-        const response = await fetch('/app.wasm?v=5929bb98');
+        const response = await fetch('/app.wasm?v=79a06d77');
         if (!response.ok) throw new Error('WASM fetch failed');
         const bytes = await response.arrayBuffer();
         const result = await WebAssembly.instantiate(bytes, importObject);
         wasm = result.instance.exports;
         if (typeof wasm.setTaskEffort !== 'function' || typeof wasm.getTaskEstimate !== 'function' || typeof wasm.getTaskTracked !== 'function') throw new Error('Outdated WASM');
+        if (typeof wasm.setTaskRelationships !== 'function' || typeof wasm.getTaskPrerequisite !== 'function') throw new Error('Outdated WASM relationships');
         wasmMemory = wasm.memory;
         wasm.init();
         hydrateAnon();
@@ -911,6 +933,7 @@ async function loadWorkspaces() {
     if (!state.workspaces.some(w => w.id === state.currentWorkspaceId)) {
         resetPlanner();
         resetTaskEffort();
+        resetTaskRelationships();
         resetComposer();
         resetTaskComments();
         resetNotifications();
@@ -953,13 +976,15 @@ function renderWorkspaceBar() {
     renderGettingStarted();
     if (templateContext) templateControls();
     renderEffortControls();
+    renderRelationshipControls();
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || plannerDirty() || effortDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || plannerDirty() || effortDirty() || relationshipsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
     resetPlanner();
     resetTaskEffort();
+    resetTaskRelationships();
     resetTaskComments();
     resetNotifications();
     resetTaskTemplates();
@@ -1580,6 +1605,7 @@ function renderTaskItem(task) {
         meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
     }
     meta.append(taskEffortButton(task));
+    meta.append(taskRelationshipButton(task));
 
     if (meta.childElementCount) content.appendChild(meta);
 
@@ -1647,6 +1673,7 @@ function renderSubtask(task) {
 
     li.append(box, title);
     li.append(taskEffortButton(task));
+    li.append(taskRelationshipButton(task));
     if (canWrite()) {
         li.appendChild(iconButton('Delete subtask', '×', 'icon-btn btn-delete', { id: task.id, act: 'delete' }));
     }
@@ -2009,6 +2036,7 @@ function renderCard(task, status) {
     const progress = subtaskProgress(task.id);
     if (progress) meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
     meta.append(taskEffortButton(task));
+    meta.append(taskRelationshipButton(task));
     if (meta.childElementCount) li.appendChild(meta);
     if (isLoggedIn() && task.workspace_id) li.append(taskCommentButton(task));
 
@@ -2042,7 +2070,7 @@ async function moveTask(id, status) {
     if (!isLoggedIn()) {
         // The offline store knows about completion but not columns, so a move
         // is recorded as the completion it implies.
-        anonToggle(id);
+        if (!anonToggle(id)) toast('Complete or remove unfinished prerequisites first.', 'error');
         await loadTasks();
         return;
     }
@@ -2164,7 +2192,7 @@ function taskTextError(title, notes, tags) {
     return '';
 }
 
-async function addTask(title, dueDate, priority, tags, notes = '', estimate = 0) {
+async function addTask(title, dueDate, priority, tags, notes = '', estimate = 0, milestone = false) {
     const textError = taskTextError(title, notes, tags);
     if (textError) { toast(textError, 'error'); return false; }
     if (!validEffortMinutes(estimate)) { toast('Enter a valid estimate in whole minutes.', 'error'); return false; }
@@ -2173,13 +2201,14 @@ async function addTask(title, dueDate, priority, tags, notes = '', estimate = 0)
         // Tags used to be dropped here: the composer collected them and the
         // signed-out path simply did not carry them, so they vanished without
         // a word. The WASM store holds them now.
-        if (!anonAdd(title, dueDate, priority, notes, tags, estimate)) return false;
+        if (!anonAdd(title, dueDate, priority, notes, tags, estimate, milestone)) return false;
         await loadTasks();
         return true;
     }
 
     const body = { title, priority };
     if (estimate) body.estimate_minutes = estimate;
+    if (milestone) body.milestone = true;
     if (notes) body.notes = notes;
     if (dueDate) body.due_date = dueDate;
     if (tags.length) body.tags = tags;
@@ -2200,7 +2229,7 @@ async function addTask(title, dueDate, priority, tags, notes = '', estimate = 0)
 
 async function toggleTask(id) {
     if (!isLoggedIn()) {
-        anonToggle(id);
+        if (!anonToggle(id)) toast('Complete or remove unfinished prerequisites first.', 'error');
         await loadTasks();
         return;
     }
@@ -2240,7 +2269,7 @@ async function changeTask(id, body) {
 
 async function deleteTask(id) {
     if (!isLoggedIn()) {
-        anonDelete(id);
+        if (!anonDelete(id)) toast('Could not remove the guest task.', 'error');
         await loadTasks();
         return;
     }
@@ -2440,6 +2469,7 @@ function selectAllVisible() {
 async function bulkApply(action) {
     const ids = [...state.selection].filter(id => action !== 'delete' || !state.tasks.some(t => String(t.id) === id && t.parent_id && state.selection.has(String(t.parent_id))));
     if (!ids.length) return;
+    if (!isLoggedIn() && !wasmReady() && action === 'delete') ids.sort((a, b) => Number(b) - Number(a));
 
     if (action === 'delete' && !window.confirm(`Delete ${ids.length} task${ids.length === 1 ? '' : 's'}?`)) {
         return;
@@ -2465,13 +2495,10 @@ async function bulkApply(action) {
 
 async function applyOne(action, id) {
     if (!isLoggedIn()) {
-        if (action === 'delete') anonDelete(id);
-        else {
-            const task = state.tasks.find(t => String(t.id) === String(id));
-            const wantDone = action === 'complete';
-            if (task && Boolean(task.completed) !== wantDone) anonToggle(id);
-        }
-        return true;
+        if (action === 'delete') return anonDelete(id);
+        const task = getAnonTasks().find(t => String(t.id) === String(id));
+        const wantDone = action === 'complete';
+        return !!task && (Boolean(task.completed) === wantDone || anonToggle(id));
     }
 
     if (action === 'delete') {
@@ -2520,13 +2547,15 @@ function csvField(value) {
 
 function tasksAsCsv(tasks = workspaceTasks()) {
     const columns = ['id', 'title', 'notes', 'status', 'completed', 'priority',
-        'due_date', 'tags', 'recurrence', 'parent_id', 'created_at', 'estimate_minutes', 'tracked_minutes'];
+        'due_date', 'tags', 'recurrence', 'parent_id', 'created_at', 'estimate_minutes', 'tracked_minutes', 'milestone', 'prerequisite_ids'];
     const rows = [columns.join(',')];
 
     for (const task of tasks) {
         rows.push(columns.map(c => {
             if (c === 'tags') return csvField((task.tags || []).join(' '));
             if (c === 'estimate_minutes' || c === 'tracked_minutes') return effortMinutes(task[c]);
+            if (c === 'milestone') return task.milestone ? 'true' : 'false';
+            if (c === 'prerequisite_ids') return csvField(taskPrerequisiteIds(task).join(' '));
             return csvField(task[c]);
         }).join(','));
     }
@@ -3242,6 +3271,11 @@ function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
     const effortTaskId = id === 'taskEffortModal' ? effortContext?.id : null;
+    const relationshipTaskId = id === 'taskRelationshipsModal' ? relationshipContext?.id : null;
+    if (id === 'taskRelationshipsModal') {
+        if (!force && relationshipsDirty() && !window.confirm('Discard unsaved dependency changes? A submitted change may still finish.')) return;
+        clearTaskRelationships();
+    }
     if (id === 'taskEffortModal') {
         if (!force && effortDirty() && !window.confirm('Discard unsaved time changes and close? A submitted change may still finish.')) return;
         clearTaskEffort();
@@ -3278,6 +3312,7 @@ function hideModal(id, force = false) {
 
     if (lastFocused && document.contains(lastFocused)) lastFocused.focus();
     else if (effortTaskId != null) (document.querySelector(`[data-action="open-effort"][data-id="${CSS.escape(effortTaskId)}"]`) || $('taskInput')).focus();
+    else if (relationshipTaskId != null) (document.querySelector(`[data-action="open-relationships"][data-id="${CSS.escape(relationshipTaskId)}"]`) || $('taskInput')).focus();
 }
 
 function switchModal(fromId, toId) {
@@ -3588,7 +3623,7 @@ let composerSubmission = null;
 
 function hasComposerDraft() {
     return Boolean($('taskInput').value.trim() || $('taskNotes').value.trim() || $('taskDueDate').value ||
-        $('taskTags').value.trim() || $('taskPriority').value !== 'normal' || $('taskEstimate').value);
+        $('taskTags').value.trim() || $('taskPriority').value !== 'normal' || $('taskEstimate').value || $('taskKind').value === 'milestone');
 }
 
 function resetComposer() {
@@ -3624,13 +3659,14 @@ function bindComposer() {
         const tags = parseTags($('taskTags').value);
         const notes = $('taskNotes').value;
         const estimate = Number($('taskEstimate').value || 0);
+        const milestone = $('taskKind').value === 'milestone';
         const submission = composerSubmission = { user: state.user, workspace: state.currentWorkspaceId };
         const controls = [...form.querySelectorAll('input, select, textarea, button')];
         const disabled = controls.map(control => control.disabled);
         form.setAttribute('aria-busy', 'true');
         controls.forEach(control => { control.disabled = true; });
         try {
-            const saved = await addTask(title, dueDate, priority, tags, notes, estimate);
+            const saved = await addTask(title, dueDate, priority, tags, notes, estimate, milestone);
             if (composerSubmission === submission && saved && state.user === submission.user && state.currentWorkspaceId === submission.workspace) form.reset();
         } catch (_) {
             if (composerSubmission === submission) toast('Save could not be confirmed. Your draft is kept; refresh before retrying.', 'error');
@@ -3647,7 +3683,7 @@ function bindComposer() {
 
 function bindActions() {
     window.addEventListener('beforeunload', e => {
-        if (hasComposerDraft() || effortDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
+        if (hasComposerDraft() || effortDirty() || relationshipsDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
     });
     document.body.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');
@@ -3663,6 +3699,7 @@ function bindActions() {
             case 'logout': logout(); break;
             case 'open-task-search': openTaskSearch(); break;
             case 'open-effort': openTaskEffort(el.dataset.id); break;
+            case 'open-relationships': openTaskRelationships(el.dataset.id); break;
             case 'verify-now': e.preventDefault(); hideModal('profileModal'); showModal('verifyModal'); break;
             case 'refresh-mail': loadEmailDeliveries(); break;
             case 'resend-code': handleResendCode(e); break;
@@ -3777,6 +3814,7 @@ function bindActions() {
     bindBoard();
     bindPlanner();
     bindTaskEffort();
+    bindTaskRelationships();
 }
 
 // ============ INIT ============

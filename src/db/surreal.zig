@@ -128,6 +128,33 @@ const taskFence = taskScopeFence ++
     \\IF $before.deleted_at != NONE { THROW "APP_NOT_FOUND"; };
 ++ "\n";
 
+const validateNewPrerequisites =
+    \\IF array::len($new_links) > 0 {
+    \\    LET $available = (SELECT VALUE id FROM $new_links WHERE workspace_id = $workspace_id AND ($workspace_id != NONE OR user_id = $actor_id) AND deleted_at = NONE TIMEOUT 2s);
+    \\    IF array::len($available) != array::len($new_links) { THROW "APP_DEPENDENCY_UNAVAILABLE"; };
+    \\};
+++ "\n";
+
+// Only additions can create a cycle. Traverse record IDs directly, including
+// retained trash, under the same workspace/actor write fence. Exhausting the
+// graph budget fails closed; removing links always remains possible.
+const validateDependencyGraph =
+    \\LET $requested = $prerequisite_ids.map(|$id| type::record($id));
+    \\LET $new_links = array::complement($requested, $before.prerequisite_ids ?? []);
+++ "\n" ++ validateNewPrerequisites ++
+    \\IF array::len($new_links) > 0 {
+    \\    LET $walk = array::fold(array::range(0, 32), { seen: [], frontier: $new_links }, |$acc, $step| {
+    \\        IF $record_id IN $acc.frontier { THROW "APP_DEPENDENCY_CYCLE"; };
+    \\        IF array::len($acc.frontier) = 0 { RETURN $acc; };
+    \\        LET $seen = array::union($acc.seen, $acc.frontier);
+    \\        IF array::len($seen) > 2048 { THROW "APP_DEPENDENCY_LIMIT"; };
+    \\        LET $next = array::distinct(array::flatten(SELECT VALUE (prerequisite_ids ?? []) FROM $acc.frontier WHERE workspace_id = $workspace_id AND ($workspace_id != NONE OR user_id = $actor_id) TIMEOUT 2s));
+    \\        RETURN { seen: $seen, frontier: array::complement($next, $seen) };
+    \\    });
+    \\    IF array::len($walk.frontier) > 0 { THROW "APP_DEPENDENCY_LIMIT"; };
+    \\};
+++ "\n";
+
 // Callers hold workspaceFence (actorFence for own legacy rows). Evaluate after
 // writes in the same transaction, including recurrence. Trash still counts;
 // equal/shrinking writes remain possible for existing overages. No cached tally.
@@ -185,6 +212,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "019_mentions_inbox")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "020_task_templates")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "021_task_effort")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "022_task_relationships")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -485,6 +513,11 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         // zero in the domain model, and every explicit value is bounded.
         \\DEFINE FIELD IF NOT EXISTS estimate_minutes ON tasks TYPE option<int> DEFAULT 0 ASSERT $value == NONE OR ($value >= 0 AND $value <= 525600);
         \\DEFINE FIELD IF NOT EXISTS tracked_minutes ON tasks TYPE option<int> DEFAULT 0 ASSERT $value == NONE OR ($value >= 0 AND $value <= 525600);
+    );
+
+    try runMigration(allocator, "022_task_relationships",
+        \\DEFINE FIELD IF NOT EXISTS milestone ON tasks TYPE option<bool> DEFAULT false;
+        \\DEFINE FIELD IF NOT EXISTS prerequisite_ids ON tasks TYPE option<array<record<tasks>>> DEFAULT [] ASSERT $value = NONE OR (array::len($value) <= 12 AND array::len(array::distinct($value)) = array::len($value));
     );
 
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
@@ -1408,6 +1441,8 @@ pub const NewTask = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: i64 = 0,
     tracked_minutes: i64 = 0,
+    milestone: bool = false,
+    prerequisite_ids: []const []const u8 = &.{},
     status: []const u8 = "todo",
     recurrence: []const u8 = "none",
     /// Set to make this task a subtask of another.
@@ -1427,7 +1462,7 @@ pub fn createTask(allocator: std.mem.Allocator, task: NewTask) ![]u8 {
     try w.writeAll("user_id = $user_id, workspace_id = $workspace_id, title = $title, " ++
         "priority = $priority, notes = $notes, tags = $tags, status = $status, " ++
         "recurrence = $recurrence, completed = $completed, reminder_sent = false, " ++
-        "reminder_attempts = 0, created_at = time::now(), estimate_minutes = $estimate_minutes, tracked_minutes = $tracked_minutes");
+        "reminder_attempts = 0, created_at = time::now(), estimate_minutes = $estimate_minutes, tracked_minutes = $tracked_minutes, milestone = $milestone, prerequisite_ids = $requested");
 
     const has_due = task.due_date != null and task.due_date.?.len > 0;
     if (has_due) try w.writeAll(", due_date = <datetime>$due_date");
@@ -1442,11 +1477,15 @@ pub fn createTask(allocator: std.mem.Allocator, task: NewTask) ![]u8 {
         \\    IF $parent == NONE OR $parent.deleted_at != NONE OR $parent.workspace_id != $workspace_id OR $parent.parent_id != NONE {{ THROW "APP_INVALID"; }};
         \\}};
         \\IF $has_assignee AND array::len(SELECT id FROM workspace_members WHERE user_id = $assignee_id AND workspace_id = $workspace_id) != 1 {{ THROW "APP_INVALID"; }};
+        \\LET $requested = $prerequisite_ids.map(|$id| type::record($id));
+        \\LET $new_links = $requested;
+        \\{s}
+        \\IF $completed AND array::len($requested) > 0 AND array::len(SELECT VALUE id FROM $requested WHERE workspace_id = $workspace_id AND deleted_at = NONE AND completed = true) != array::len($requested) {{ THROW "APP_DEPENDENCY_BLOCKED"; }};
         \\LET $created = (CREATE tasks SET {s});
         \\{s}
         \\RETURN $created;
         \\COMMIT TRANSACTION;
-    , .{ actorFence, workspaceFence, workspaceRole, activeWorkspace, sets.items, taskQuotaCheck });
+    , .{ actorFence, workspaceFence, workspaceRole, activeWorkspace, validateNewPrerequisites, sets.items, taskQuotaCheck });
     defer allocator.free(sql);
 
     var due_owned: ?[]u8 = null;
@@ -1471,6 +1510,8 @@ pub fn createTask(allocator: std.mem.Allocator, task: NewTask) ![]u8 {
         .due_date = due_bind,
         .estimate_minutes = task.estimate_minutes,
         .tracked_minutes = task.tracked_minutes,
+        .milestone = task.milestone,
+        .prerequisite_ids = task.prerequisite_ids,
         // Bound unconditionally because the bind list is comptime, but only
         // referenced by the statement when the caller supplied one.
         .parent_id = rec(task.parent_id orelse "tasks:unset"),
@@ -1510,6 +1551,7 @@ pub fn taskView(a: std.mem.Allocator, user: []const u8, view: @import("../util/t
         \\ AND ($q = '' OR string::contains(string::lowercase(string::concat(title, ' ', notes ?? '', ' ', array::join(tags ?? [], ' '))), string::lowercase($q)))
         \\ AND ($status = 'all' OR ($status = 'active' AND !completed) OR $status = (IF completed { 'done' } ELSE { status ?? 'todo' }))
         \\ AND ($priority = 'all' OR priority = $priority)
+        \\ AND (!$milestones_only OR (milestone ?? false))
         \\ AND ($tag = '' OR $tag IN tags)
         \\ AND ($assignee = 'any' OR ($assignee = 'me' AND assignee_id = $user_id) OR ($assignee = 'unassigned' AND assignee_id = NONE))
         \\ AND ($due = 'any' OR ($due = 'none' AND due_date = NONE)
@@ -1577,6 +1619,7 @@ pub fn taskView(a: std.mem.Allocator, user: []const u8, view: @import("../util/t
         .q = q.q,
         .status = q.status,
         .priority = q.priority,
+        .milestones_only = q.milestones_only,
         .tag = q.tag,
         .assignee = q.assignee,
         .due = q.due,
@@ -1596,9 +1639,10 @@ pub fn taskView(a: std.mem.Allocator, user: []const u8, view: @import("../util/t
 pub fn searchTasks(a: std.mem.Allocator, user: []const u8, search_query: @import("../util/task_search.zig").Query) ![]u8 {
     const q = search_query.input;
     return queryWithVars(a,
+        \\BEGIN TRANSACTION;
         \\LET $allowed = (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id TIMEOUT 2s);
         \\IF $scoped AND $workspace_id NOT IN $allowed { THROW "APP_FORBIDDEN"; };
-        \\SELECT * FROM (
+        \\LET $rows = (SELECT * FROM (
         \\    SELECT $this AS task,
         \\        (IF $sort = 'created_desc' { -time::millis(created_at) }
         \\         ELSE IF $sort = 'created_asc' { time::millis(created_at) }
@@ -1612,6 +1656,7 @@ pub fn searchTasks(a: std.mem.Allocator, user: []const u8, search_query: @import
         \\        AND ($q = '' OR string::contains(string::lowercase(string::concat(title, ' ', notes ?? '', ' ', array::join(tags ?? [], ' '))), string::lowercase($q)))
         \\        AND ($status = 'all' OR ($status = 'active' AND !completed) OR $status = (IF completed { 'done' } ELSE { status ?? 'todo' }))
         \\        AND ($priority = 'all' OR priority = $priority)
+        \\        AND (!$milestones_only OR (milestone ?? false))
         \\        AND ($tag = '' OR $tag IN tags)
         \\        AND ($assignee = 'any' OR ($assignee = 'me' AND assignee_id = $user_id) OR ($assignee = 'unassigned' AND assignee_id = NONE))
         \\        AND ($due = 'any' OR ($due = 'none' AND due_date = NONE)
@@ -1619,7 +1664,9 @@ pub fn searchTasks(a: std.mem.Allocator, user: []const u8, search_query: @import
         \\            OR ($due = 'range' AND due_date != NONE AND time::millis(due_date) >= $due_from AND time::millis(due_date) < $due_before))
         \\    TIMEOUT 2s
         \\) WHERE !$has_cursor OR n > $after_n OR (n = $after_n AND (s > $after_s OR (s = $after_s AND task.id > $after_id)))
-        \\ORDER BY n ASC, s ASC, task.id ASC LIMIT $limit TIMEOUT 2s;
+        \\ORDER BY n ASC, s ASC, task.id ASC LIMIT $limit TIMEOUT 2s);
+        \\RETURN (SELECT *, IF $milestones_only { array::len((task.prerequisite_ids ?? []).filter(|$id| $id.workspace_id = task.workspace_id AND (task.workspace_id != NONE OR $id.user_id = $user_id) AND $id.deleted_at = NONE AND $id.completed = true)) } ELSE { NONE } AS prerequisites_done FROM $rows ORDER BY n ASC, s ASC, task.id ASC TIMEOUT 2s);
+        \\COMMIT TRANSACTION;
     , .{
         .user_id = rec(user),
         .workspace_id = rec(q.workspace_id orelse "workspaces:unset"),
@@ -1627,6 +1674,7 @@ pub fn searchTasks(a: std.mem.Allocator, user: []const u8, search_query: @import
         .q = q.q,
         .status = q.status,
         .priority = q.priority,
+        .milestones_only = q.milestones_only,
         .tag = q.tag,
         .assignee = q.assignee,
         .due = q.due,
@@ -1659,6 +1707,18 @@ pub fn getTaskForUser(allocator: std.mem.Allocator, task_id: []const u8, user_id
     return queryWithVars(allocator,
         \\SELECT * FROM tasks WHERE id = $record_id AND deleted_at = NONE AND (workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id) OR (user_id = $user_id AND workspace_id = NONE));
     , .{ .record_id = rec(task_id), .user_id = rec(user_id) });
+}
+
+pub fn getTaskRelationships(a: std.mem.Allocator, task_id: []const u8, user_id: []const u8) ![]u8 {
+    return queryWithVars(a,
+        \\BEGIN TRANSACTION;
+        \\LET $task = (SELECT * FROM ONLY $record_id);
+        \\IF $task = NONE OR $task.deleted_at != NONE OR !($task.workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $actor_id) OR ($task.workspace_id = NONE AND $task.user_id = $actor_id)) { THROW "APP_NOT_FOUND"; };
+        \\LET $ids = $task.prerequisite_ids ?? [];
+        \\LET $links = (SELECT id, title, completed, (milestone ?? false) AS milestone FROM $ids WHERE workspace_id = $task.workspace_id AND ($task.workspace_id != NONE OR user_id = $actor_id) AND deleted_at = NONE TIMEOUT 2s);
+        \\RETURN [{ task: $task, prerequisites: $links }];
+        \\COMMIT TRANSACTION;
+    , .{ .record_id = rec(task_id), .actor_id = rec(user_id) });
 }
 
 pub fn listTaskTrash(allocator: std.mem.Allocator, actor_id: []const u8, workspace_id: []const u8, cursor: ?[]const u8) ![]u8 {
@@ -1706,6 +1766,8 @@ pub const TaskPatch = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: ?i64 = null,
     tracked_minutes: ?i64 = null,
+    milestone: ?bool = null,
+    prerequisite_ids: ?[]const []const u8 = null,
     status: ?[]const u8 = null,
     recurrence: ?[]const u8 = null,
     /// Same convention as due_date: empty clears the assignment.
@@ -1742,6 +1804,8 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
     if (patch.recurrence != null) try w.writeAll(", recurrence = $recurrence");
     if (patch.estimate_minutes != null) try w.writeAll(", estimate_minutes = $estimate_minutes");
     if (patch.tracked_minutes != null) try w.writeAll(", tracked_minutes = $tracked_minutes");
+    if (patch.milestone != null) try w.writeAll(", milestone = $milestone");
+    if (patch.prerequisite_ids != null) try w.writeAll(", prerequisite_ids = $requested");
     // Completion and the board column are two views of one fact, so writing
     // either keeps the other consistent. Letting them drift would mean a task
     // shown in the Done column that the task list still counts as outstanding.
@@ -1775,14 +1839,17 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         \\IF ($before.version ?? 0) != $expected_version {{ THROW "APP_STALE_TASK"; }};
         \\IF $before.updated_at != <option<datetime>>$expected_updated OR $before.completed != $expected_completed {{ THROW "Task changed; retry"; }};
         \\IF $has_assignee AND array::len(SELECT id FROM workspace_members WHERE user_id = $assignee_id AND workspace_id = $workspace_id) != 1 {{ THROW "APP_INVALID"; }};
+        \\{s}
         \\LET $changed = (UPDATE $record_id SET {s} RETURN AFTER);
         \\LET $task = $changed[0];
+        \\LET $required = $task.prerequisite_ids ?? [];
+        \\IF $task.completed AND !$before.completed AND array::len($required) > 0 AND array::len(SELECT VALUE id FROM $required WHERE workspace_id = $workspace_id AND ($workspace_id != NONE OR user_id = $actor_id) AND deleted_at = NONE AND completed = true) != array::len($required) {{ THROW "APP_DEPENDENCY_BLOCKED"; }};
         \\LET $spawn = $task.completed AND !$before.completed AND !$before.recurrence_spawned AND $next_due != NONE;
         \\IF $spawn {{
         \\    CREATE tasks SET user_id = $task.user_id, workspace_id = $task.workspace_id, title = $task.title,
         \\        priority = $task.priority, notes = $task.notes, tags = $task.tags, recurrence = $task.recurrence,
         \\        assignee_id = $task.assignee_id, parent_id = $task.parent_id, estimate_minutes = ($task.estimate_minutes ?? 0), tracked_minutes = 0,
-        \\        due_date = <datetime>$next_due, status = "todo", completed = false;
+        \\        due_date = <datetime>$next_due, status = "todo", completed = false, milestone = ($task.milestone ?? false), prerequisite_ids = [];
         \\    UPDATE $record_id SET recurrence_spawned = true;
         \\}};
         \\LET $quota_growth_count = IF $spawn {{ 1 }} ELSE {{ 0 }};
@@ -1790,7 +1857,7 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         \\{s}
         \\RETURN $changed;
         \\COMMIT TRANSACTION;
-    , .{ taskFence, sets.items, taskQuotaCheck });
+    , .{ taskFence, if (patch.prerequisite_ids != null) validateDependencyGraph else "", sets.items, taskQuotaCheck });
     defer allocator.free(sql);
 
     // due_date is normalised to a form SurrealDB accepts before binding.
@@ -1817,6 +1884,8 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         .due_date = due_bind,
         .estimate_minutes = patch.estimate_minutes orelse 0,
         .tracked_minutes = patch.tracked_minutes orelse 0,
+        .milestone = patch.milestone orelse false,
+        .prerequisite_ids = patch.prerequisite_ids orelse &.{},
         .status = patch.status orelse "todo",
         .recurrence = patch.recurrence orelse "none",
         .assignee_id = rec(if (patch.assignee_id) |a| (if (a.len == 0) "users:unset" else a) else "users:unset"),
@@ -1922,7 +1991,7 @@ pub fn deleteOtherUserSessions(allocator: std.mem.Allocator, user_id: []const u8
 /// join result it would only have to take apart again.
 pub fn exportUserTasks(allocator: std.mem.Allocator, user_id: []const u8) ![]u8 {
     return queryWithVars(allocator,
-        \\SELECT id, title, notes, tags, completed, priority, due_date, (estimate_minutes ?? 0) AS estimate_minutes, (tracked_minutes ?? 0) AS tracked_minutes, created_at, updated_at, workspace_id, status, recurrence, parent_id, assignee_id, deleted_at, delete_batch, version FROM tasks WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id) OR (user_id = $user_id AND workspace_id = NONE) ORDER BY created_at DESC;
+        \\SELECT id, title, notes, tags, completed, priority, due_date, (estimate_minutes ?? 0) AS estimate_minutes, (tracked_minutes ?? 0) AS tracked_minutes, (milestone ?? false) AS milestone, (prerequisite_ids ?? []) AS prerequisite_ids, created_at, updated_at, workspace_id, status, recurrence, parent_id, assignee_id, deleted_at, delete_batch, version FROM tasks WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id) OR (user_id = $user_id AND workspace_id = NONE) ORDER BY created_at DESC;
     , .{ .user_id = rec(user_id) });
 }
 
@@ -1949,6 +2018,7 @@ pub fn deleteUserAccount(allocator: std.mem.Allocator, user_id: []const u8, expe
         \\    OR id IN (SELECT VALUE workspace_id FROM task_comments WHERE author_id = $record_id OR $record_id IN mention_history OR $record_id IN mentions.user_id);
         \\UPDATE tasks SET assignee_id = NONE, version = (version ?? 0) + 1 WHERE assignee_id = $record_id;
         \\UPDATE tasks SET parent_id = NONE, version = (version ?? 0) + 1 WHERE parent_id IN $removed_tasks;
+        \\UPDATE tasks SET prerequisite_ids = array::complement(prerequisite_ids ?? [], $removed_tasks), version = (version ?? 0) + 1 WHERE array::len(array::intersect(prerequisite_ids ?? [], $removed_tasks)) > 0;
         \\LET $removed_comments = (SELECT VALUE id FROM task_comments WHERE author_id = $record_id OR task_id IN $removed_tasks OR workspace_id IN $owned);
         \\LET $removed_alerts = (SELECT VALUE id FROM mention_notifications WHERE recipient_id = $record_id OR comment_id IN $removed_comments OR task_id IN $removed_tasks OR workspace_id IN $owned);
         \\DELETE $removed_alerts;

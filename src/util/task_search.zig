@@ -12,6 +12,7 @@ pub const Input = struct {
     due: []const u8 = "any",
     due_from: ?i64 = null,
     due_before: ?i64 = null,
+    milestones_only: bool = false,
     sort: []const u8 = "created_desc",
     limit: usize = 50,
     as_of: ?i64 = null,
@@ -19,7 +20,7 @@ pub const Input = struct {
 };
 pub const Cursor = struct { v: u8 = 1, id: []const u8, n: i64, s: []const u8, b: u8 = 0, as_of: i64, binding: []const u8 };
 pub const Query = struct { input: Input, as_of: i64, after: ?Cursor, binding: []const u8 };
-pub const Row = struct { task: models.Task, n: i64, s: []const u8, b: u8 = 0 };
+pub const Row = struct { task: models.Task, n: i64, s: []const u8, b: u8 = 0, prerequisites_done: ?usize = null };
 
 fn choice(value: []const u8, choices: []const []const u8) bool {
     for (choices) |item| if (std.mem.eql(u8, value, item)) return true;

@@ -30,6 +30,8 @@ pub const Task = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: i64 = 0,
     tracked_minutes: i64 = 0,
+    milestone: bool = false,
+    prerequisite_ids: []const []const u8 = &.{},
     priority: []const u8 = "normal",
     reminder_sent: bool = false,
     reminder_attempts: i64 = 0,
@@ -89,6 +91,7 @@ pub const ChangePasswordRequest = struct {
 // --- Tasks ---
 
 pub const max_task_minutes = 525600;
+pub const max_task_prerequisites = 12;
 
 pub const CreateTaskRequest = struct {
     title: []const u8,
@@ -96,6 +99,8 @@ pub const CreateTaskRequest = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: ?i64 = null,
     tracked_minutes: ?i64 = null,
+    milestone: ?bool = null,
+    prerequisite_ids: ?[]const []const u8 = null,
     priority: ?[]const u8 = null,
     notes: ?[]const u8 = null,
     tags: ?[]const []const u8 = null,
@@ -117,6 +122,9 @@ pub const TaskResponse = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: i64 = 0,
     tracked_minutes: i64 = 0,
+    milestone: bool = false,
+    prerequisite_ids: []const []const u8 = &.{},
+    prerequisites_done: ?usize = null,
     priority: []const u8 = "normal",
     reminder_sent: bool = false,
     notes: []const u8 = "",
@@ -140,10 +148,24 @@ pub const UpdateTaskRequest = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: ?i64 = null,
     tracked_minutes: ?i64 = null,
+    milestone: ?bool = null,
+    prerequisite_ids: ?[]const []const u8 = null,
     status: ?[]const u8 = null,
     recurrence: ?[]const u8 = null,
     /// Empty string clears the assignment, matching due_date's convention.
     assignee_id: ?[]const u8 = null,
+};
+
+pub const TaskPrerequisite = struct {
+    id: []const u8,
+    title: []const u8,
+    completed: bool,
+    milestone: bool = false,
+};
+
+pub const TaskRelationships = struct {
+    task: Task,
+    prerequisites: []const TaskPrerequisite,
 };
 
 pub const Workspace = struct {
@@ -336,6 +358,8 @@ pub const ExportTask = struct {
     due_date: ?[]const u8 = null,
     estimate_minutes: i64 = 0,
     tracked_minutes: i64 = 0,
+    milestone: bool = false,
+    prerequisite_ids: []const []const u8 = &.{},
     created_at: []const u8,
     updated_at: ?[]const u8 = null,
     workspace_id: ?[]const u8 = null,

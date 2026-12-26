@@ -317,6 +317,10 @@ pub fn jsonCreated(r: zap.Request, data: anytype) !void {
 pub fn mutationError(r: zap.Request, err: anyerror, fallback: []const u8) !void {
     switch (err) {
         error.WorkspaceArchived => try jsonError(r, 423, "Workspace is archived and read-only. Ask an owner or admin to unarchive it."),
+        error.DependencyCycle => try jsonError(r, 422, "This dependency would create a cycle."),
+        error.DependencyLimit => try jsonError(r, 422, "Dependency graph is too deep or large. Remove or simplify links before adding more."),
+        error.DependencyBlocked => try jsonError(r, 422, "Complete or remove unfinished or unavailable prerequisites before marking this task done."),
+        error.DependencyUnavailable => try jsonError(r, 400, "Prerequisites must be active tasks in the same workspace."),
         error.PermissionDenied => try jsonError(r, 403, "Permission changed. Refresh your workspace."),
         error.InvalidOperation => try jsonError(r, 400, "Operation is no longer valid. Refresh and try again."),
         error.NotFound => try jsonError(r, 404, "Resource not found."),

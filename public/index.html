@@ -28,7 +28,7 @@
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
     <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css?v=cfba5adb">
+    <link rel="stylesheet" href="/style.css?v=0425d2de">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -207,6 +207,10 @@
                     <div class="composer-field">
                         <label for="taskEstimate">Estimate (minutes)</label>
                         <input type="number" id="taskEstimate" min="0" max="525600" step="1" inputmode="numeric" placeholder="No estimate">
+                    </div>
+                    <div class="composer-field">
+                        <label for="taskKind">Type</label>
+                        <select id="taskKind"><option value="task">Task</option><option value="milestone">Milestone</option></select>
                     </div>
                     <div class="composer-field composer-notes">
                         <label for="taskNotes">Notes</label>
@@ -634,6 +638,34 @@
         </div>
     </div>
 
+    <div class="modal" id="taskRelationshipsModal" role="dialog" aria-modal="true" aria-labelledby="taskRelationshipsTitle" hidden>
+        <div class="modal-overlay" data-action="hide-modal" data-target="taskRelationshipsModal"></div>
+        <div class="modal-content relationship-modal-content">
+            <button type="button" class="modal-close" data-action="hide-modal" data-target="taskRelationshipsModal" aria-label="Close dependencies">×</button>
+            <h2 id="taskRelationshipsTitle">Dependencies</h2>
+            <p class="modal-desc relationship-title" id="relationshipTaskTitle"></p>
+            <p id="relationshipStatus" class="relationship-status" role="status" tabindex="-1" aria-live="polite"></p>
+            <section id="relationshipSummary" class="relationship-summary" hidden aria-label="Prerequisite progress">
+                <div><h3 id="relationshipProgressTitle">Prerequisites</h3><span id="relationshipProgressCount"></span></div>
+                <progress id="relationshipProgress" max="1" value="0" aria-label="Completed prerequisites"></progress>
+                <p id="relationshipReadiness"></p>
+                <ul id="relationshipLinks" class="relationship-list" aria-label="Prerequisites"></ul>
+            </section>
+            <form id="relationshipForm" hidden>
+                <label class="relationship-milestone" for="relationshipMilestone"><input type="checkbox" id="relationshipMilestone"> Mark as a milestone</label>
+                <p class="relationship-help">A milestone uses this task's deadline and prerequisite progress. Complete prerequisites before marking the task done.</p>
+            </form>
+            <section id="relationshipPicker" class="relationship-picker" hidden>
+                <h3>Add a prerequisite</h3><p class="relationship-help">Up to 12 prerequisites per task.</p>
+                <form id="relationshipSearchForm" class="relationship-search"><label class="sr-only" for="relationshipQuery">Search workspace tasks</label><input id="relationshipQuery" type="search" maxlength="500" placeholder="Find tasks"><button type="submit" class="btn btn-secondary" id="relationshipSearch">Search</button></form>
+                <p id="relationshipSearchStatus" role="status" class="relationship-help"></p>
+                <ul id="relationshipCandidates" class="relationship-list" aria-label="Matching tasks"></ul>
+                <nav class="relationship-actions" id="relationshipPagination" aria-label="Prerequisite search pages" hidden><button class="btn btn-ghost btn-sm" type="button" id="relationshipPrevious" disabled>Previous</button><button class="btn btn-ghost btn-sm" type="button" id="relationshipNext" disabled>Next</button></nav>
+            </section>
+            <div class="relationship-actions relationship-footer"><button type="submit" form="relationshipForm" class="btn btn-primary" id="relationshipSave" hidden>Save dependencies</button><button type="button" class="btn btn-secondary btn-sm" id="relationshipRefresh">Refresh</button><button type="button" class="btn btn-ghost btn-sm" data-action="hide-modal" data-target="taskRelationshipsModal">Close</button></div>
+        </div>
+    </div>
+
     <div class="modal" id="taskEffortModal" role="dialog" aria-modal="true" aria-labelledby="taskEffortTitle" hidden>
         <div class="modal-overlay" data-action="hide-modal" data-target="taskEffortModal"></div>
         <div class="modal-content effort-modal-content">
@@ -683,6 +715,7 @@
                     <button class="chip" type="button" data-planner-mode="week" aria-pressed="false">Week</button>
                     <button class="chip" type="button" data-planner-mode="day" aria-pressed="false">Day</button>
                     <button class="chip" type="button" data-planner-mode="unscheduled" aria-pressed="false">Unscheduled</button>
+                    <button class="chip" type="button" data-planner-mode="milestones" aria-pressed="false">Milestones</button>
                 </div>
                 <div class="planner-filter">
                     <label class="sr-only" for="plannerFilter">Task status</label>
@@ -924,13 +957,14 @@
     </div>
 
     <script src="/task-dates.js?v=456cba98"></script>
-    <script src="/app.js?v=c20c678b"></script>
-    <script src="/task-templates.js?v=294b0fb8"></script>
+    <script src="/app.js?v=bbef859b"></script>
+    <script src="/task-templates.js?v=1337b4cc"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>
-    <script src="/task-view.js?v=5a1488cf"></script>
+    <script src="/task-view.js?v=212e603e"></script>
     <script src="/saved-views.js?v=bc7505e3"></script>
-    <script src="/task-planner.js?v=e9311ce2"></script>
+    <script src="/task-planner.js?v=9506cbf1"></script>
     <script src="/task-effort.js?v=7ff2c239"></script>
+    <script src="/task-relationships.js?v=f140ea20"></script>
 </body>
 </html>

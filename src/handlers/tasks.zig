@@ -50,6 +50,34 @@ pub fn getTask(r: zap.Request, id: []const u8, a: std.mem.Allocator) !void {
     try http.jsonSuccess(r, toResponse(task));
 }
 
+pub fn getTaskRelationships(r: zap.Request, id: []const u8, a: std.mem.Allocator) !void {
+    const user = http.getCurrentUserId(a, r) orelse {
+        try http.jsonError(r, 401, "Not authenticated");
+        return;
+    };
+    if (rate_limiter.task_read_limiter) |*limiter| {
+        if (!limiter.isAllowed(user)) {
+            r.setHeader("Retry-After", "60") catch {};
+            try http.jsonError(r, 429, "Too many task reads. Please wait 1 minute.");
+            return;
+        }
+    }
+    const result = db.impl.getTaskRelationships(a, id, user) catch |err| {
+        if (err == error.NotFound) try http.jsonError(r, 404, "Task unavailable") else try http.jsonError(r, 503, "Task relationships temporarily unavailable");
+        return;
+    };
+    defer a.free(result);
+    const parsed = try std.json.parseFromSlice([]models.SurrealResponse(models.TaskRelationships), a, result, .{ .ignore_unknown_fields = true });
+    defer parsed.deinit();
+    if (parsed.value.len == 0 or parsed.value[0].result.len == 0) {
+        try http.jsonError(r, 404, "Task unavailable");
+        return;
+    }
+    const relations = parsed.value[0].result[0];
+    try taskEtag(r, a, relations.task);
+    try http.jsonSuccess(r, .{ .task = toResponse(relations.task), .prerequisites = relations.prerequisites });
+}
+
 /// 60 writes/min/user. Applied before DB access so a rogue client can't chew
 /// through SurrealDB with runaway POST/PUT/DELETE.
 fn rateLimitWrite(r: zap.Request, user_id: []const u8) !bool {
@@ -217,7 +245,11 @@ pub fn searchTasks(r: zap.Request, a: std.mem.Allocator) !void {
     const rows = if (parsed.value.len > 0) parsed.value[0].result else &.{};
     var items = std.ArrayListUnmanaged(models.TaskResponse){};
     defer items.deinit(a);
-    for (rows[0..@min(rows.len, input.limit)]) |row| try items.append(a, toResponse(row.task));
+    for (rows[0..@min(rows.len, input.limit)]) |row| {
+        var task = toResponse(row.task);
+        task.prerequisites_done = row.prerequisites_done;
+        try items.append(a, task);
+    }
     const cursor = if (rows.len > input.limit) try search.next(a, query, rows[input.limit - 1]) else null;
     try http.jsonSuccess(r, .{ .items = items.items, .next_cursor = cursor, .as_of = query.as_of });
 }
@@ -308,6 +340,7 @@ pub fn createTask(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     const recurrence = request.recurrence orelse "none";
     if (!try validateTaskFields(r, priority, status, recurrence, request.notes, request.tags)) return;
     if (!try validateEffort(r, request.estimate_minutes, request.tracked_minutes)) return;
+    if (!try validatePrerequisites(r, request.prerequisite_ids)) return;
 
     const workspace_id = if (request.workspace_id) |workspace|
         workspace
@@ -381,6 +414,8 @@ pub fn createTask(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         .due_date = request.due_date,
         .estimate_minutes = request.estimate_minutes orelse 0,
         .tracked_minutes = request.tracked_minutes orelse 0,
+        .milestone = request.milestone orelse false,
+        .prerequisite_ids = request.prerequisite_ids orelse &.{},
         .status = status,
         .recurrence = recurrence,
         .parent_id = request.parent_id,
@@ -421,6 +456,8 @@ fn toResponse(task: models.Task) models.TaskResponse {
         .due_date = task.due_date,
         .estimate_minutes = task.estimate_minutes,
         .tracked_minutes = task.tracked_minutes,
+        .milestone = task.milestone,
+        .prerequisite_ids = task.prerequisite_ids,
         .priority = task.priority,
         .reminder_sent = task.reminder_sent,
         .notes = task.notes,
@@ -497,6 +534,27 @@ fn validateEffort(r: zap.Request, estimate: ?i64, tracked: ?i64) !bool {
     return true;
 }
 
+fn validatePrerequisites(r: zap.Request, optional: ?[]const []const u8) !bool {
+    const ids = optional orelse return true;
+    if (ids.len > models.max_task_prerequisites) {
+        try http.jsonError(r, 400, "A task can have at most 12 prerequisites.");
+        return false;
+    }
+    for (ids, 0..) |id, index| {
+        if (id.len > 128 or !@import("../db/http_client.zig").validRecordIdFor(id, "tasks")) {
+            try http.jsonError(r, 400, "Invalid prerequisite task ID.");
+            return false;
+        }
+        for (ids[0..index]) |previous| {
+            if (std.mem.eql(u8, id, previous)) {
+                try http.jsonError(r, 400, "Prerequisites must be distinct.");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 fn validateTags(tags: []const []const u8) bool {
     if (tags.len > MAX_TAGS) return false;
     for (tags) |tag| {
@@ -541,6 +599,7 @@ pub fn updateTask(r: zap.Request, task_id: []const u8, req_alloc: std.mem.Alloca
     }
     if (!try validateTaskFields(r, request.priority, request.status, request.recurrence, request.notes, request.tags)) return;
     if (!try validateEffort(r, request.estimate_minutes, request.tracked_minutes)) return;
+    if (!try validatePrerequisites(r, request.prerequisite_ids)) return;
     // An empty due_date is the documented way to clear one, so it skips the
     // format check that a real value must pass.
     if (request.due_date) |dd| {
@@ -600,6 +659,8 @@ pub fn updateTask(r: zap.Request, task_id: []const u8, req_alloc: std.mem.Alloca
         .due_date = request.due_date,
         .estimate_minutes = request.estimate_minutes,
         .tracked_minutes = request.tracked_minutes,
+        .milestone = request.milestone,
+        .prerequisite_ids = request.prerequisite_ids,
         .status = request.status,
         .recurrence = request.recurrence,
         .assignee_id = request.assignee_id,

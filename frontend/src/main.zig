@@ -14,6 +14,7 @@ const MAX_NOTES_LEN = 5001;
 /// data with a fraction of the surface.
 const MAX_TAGS_LEN = 513;
 const MAX_TASK_MINUTES = 525600;
+const MAX_PREREQUISITES = 12;
 
 const Task = struct {
     id: u32,
@@ -28,6 +29,9 @@ const Task = struct {
     priority: u8, // 0 = normal, 1 = high, 2 = low
     estimate_minutes: u32,
     tracked_minutes: u32,
+    milestone: bool,
+    prerequisites: [MAX_PREREQUISITES]u32,
+    prerequisite_count: usize,
     completed: bool,
     active: bool,
 };
@@ -103,6 +107,8 @@ export fn addTask(
             task.completed = false;
             task.estimate_minutes = 0;
             task.tracked_minutes = 0;
+            task.milestone = false;
+            task.prerequisite_count = 0;
             task.title_len = t_len;
             @memcpy(task.title[0..t_len], title_ptr[0..t_len]);
             setField(&task.due, &task.due_len, due_ptr, due_len);
@@ -159,6 +165,12 @@ export fn updateTask(
 
 export fn toggleTask(id: u32) bool {
     if (findById(id)) |task| {
+        if (!task.completed) {
+            for (task.prerequisites[0..task.prerequisite_count]) |required| {
+                const prerequisite = findById(required) orelse return false;
+                if (!prerequisite.completed) return false;
+            }
+        }
         task.completed = !task.completed;
         js_renderTasks();
         return true;
@@ -170,6 +182,17 @@ export fn deleteTask(id: u32) bool {
     if (findById(id)) |task| {
         task.active = false;
         task_count -= 1;
+        // Guest removal is permanent. Keep the remaining tasks' links valid.
+        for (&tasks) |*other| {
+            if (!other.active) continue;
+            var count: usize = 0;
+            for (other.prerequisites[0..other.prerequisite_count]) |required| {
+                if (required == id) continue;
+                other.prerequisites[count] = required;
+                count += 1;
+            }
+            other.prerequisite_count = count;
+        }
         js_renderTasks();
         return true;
     }
@@ -217,6 +240,76 @@ export fn getTaskEstimate(id: u32) u32 {
 
 export fn getTaskTracked(id: u32) u32 {
     if (findById(id)) |task| return task.tracked_minutes;
+    return 0;
+}
+
+var prerequisite_buffer: [MAX_PREREQUISITES]u32 = undefined;
+
+export fn getPrerequisiteBuffer() [*]u32 {
+    return &prerequisite_buffer;
+}
+
+fn taskIndex(id: u32) ?usize {
+    for (&tasks, 0..) |*task, index| {
+        if (task.active and task.id == id) return index;
+    }
+    return null;
+}
+
+// Every active task is visited at most once, even in a dense graph. No
+// recursive call stack or storage outside the existing fixed guest limit.
+fn validPrerequisiteGraph(id: u32, requested: []const u32) bool {
+    var visited = [_]bool{false} ** MAX_TASKS;
+    var frontier: [MAX_TASKS]usize = undefined;
+    var count: usize = 0;
+    for (requested) |required| {
+        const index = taskIndex(required) orelse return false;
+        if (required == id or visited[index]) return false;
+        visited[index] = true;
+        frontier[count] = index;
+        count += 1;
+    }
+    var cursor: usize = 0;
+    while (cursor < count) : (cursor += 1) {
+        const task = &tasks[frontier[cursor]];
+        for (task.prerequisites[0..task.prerequisite_count]) |required| {
+            if (required == id) return false;
+            const index = taskIndex(required) orelse return false;
+            if (visited[index]) continue;
+            visited[index] = true;
+            frontier[count] = index;
+            count += 1;
+        }
+    }
+    return true;
+}
+
+export fn setTaskRelationships(id: u32, milestone: bool, count: u32) bool {
+    if (count > MAX_PREREQUISITES) return false;
+    const task = findById(id) orelse return false;
+    const requested = prerequisite_buffer[0..count];
+    if (!validPrerequisiteGraph(id, requested)) return false;
+    @memcpy(task.prerequisites[0..count], requested);
+    task.prerequisite_count = count;
+    task.milestone = milestone;
+    js_renderTasks();
+    return true;
+}
+
+export fn getTaskMilestone(id: u32) bool {
+    if (findById(id)) |task| return task.milestone;
+    return false;
+}
+
+export fn getTaskPrerequisiteCount(id: u32) usize {
+    if (findById(id)) |task| return task.prerequisite_count;
+    return 0;
+}
+
+export fn getTaskPrerequisite(id: u32, index: usize) u32 {
+    if (findById(id)) |task| {
+        if (index < task.prerequisite_count) return task.prerequisites[index];
+    }
     return 0;
 }
 

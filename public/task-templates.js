@@ -126,7 +126,7 @@ function applyTaskTemplate() {
     if(date===null){$('taskTemplatesStatus').textContent='That date is no longer in the future. Choose another preset or No date.';return;}
     if(hasComposerDraft()&&!window.confirm('Replace the current task draft with this template?'))return;
     if(templateChanged()&&!window.confirm('Use this draft in the task form? Unsaved changes to the personal template will be discarded.'))return;
-    $('taskInput').value=item.title;$('taskNotes').value=item.notes;$('taskTags').value=item.tags.join(', ');$('taskPriority').value=item.priority;$('taskEstimate').value='';
+    $('taskInput').value=item.title;$('taskNotes').value=item.notes;$('taskTags').value=item.tags.join(', ');$('taskPriority').value=item.priority;$('taskEstimate').value='';$('taskKind').value='task';
     refreshDueDateMin($('taskDueDate'));$('taskDueDate').value=date;$('composerDetails').hidden=false;$('composerToggle').setAttribute('aria-expanded','true');
     hideModal('taskTemplatesModal',true);$('taskInput').focus();toast('Template added to your draft. Review it, then press Add.','info');
 }

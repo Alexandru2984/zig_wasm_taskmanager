@@ -866,7 +866,7 @@ paths:
         "412":
           description: Task changed since the supplied version
         "422":
-          description: Text growth or recurring successor exceeds quota; preserve the unsaved draft
+          description: Text growth or recurring successor exceeds quota, completion is blocked by a prerequisite, or a proposed dependency creates a cycle or exceeds the graph-check budget. Preserve the unsaved draft.
         "428":
           description: If-Match required; reload old browser tabs
     delete:
@@ -1056,6 +1056,41 @@ paths:
                   $ref: "#/components/schemas/ActivityEvent"
         "401":
           description: Not authenticated
+  /api/tasks/{id}/relationships:
+    get:
+      summary: Read a task and the active details of its direct prerequisites
+      description: One read transaction checks the caller's current task access. Prerequisite IDs without an active detail row are unavailable. The task ETag is used for conditional updates of its links and milestone marker.
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+      responses:
+        "200":
+          description: Task with its current version and accessible prerequisite details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [task, prerequisites]
+                properties:
+                  task: { $ref: "#/components/schemas/Task" }
+                  prerequisites:
+                    type: array
+                    maxItems: 12
+                    items:
+                      type: object
+                      required: [id, title, completed, milestone]
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        completed: { type: boolean }
+                        milestone: { type: boolean }
+        "401":
+          description: Not authenticated
+        "404":
+          description: Task unavailable
+        "429":
+          description: Task read budget exceeded
+        "503":
+          description: Relationships temporarily unavailable
   /api/tasks/{id}/comments:
     parameters:
       - $ref: "#/components/parameters/TaskId"
@@ -1283,6 +1318,12 @@ components:
           maximum: 525600
           default: 0
           description: Cumulative logged time in whole minutes.
+        milestone: { type: boolean, default: false }
+        prerequisite_ids:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items: { type: string, maxLength: 128, pattern: '^tasks:[A-Za-z0-9_-]+$' }
         priority:
           type: string
           enum: [low, normal, high]
@@ -1359,6 +1400,13 @@ components:
           minimum: 0
           maximum: 525600
           description: Replace the cumulative logged total. To add time, calculate the new total from the task version supplied in If-Match.
+        milestone: { type: boolean, description: Mark or unmark a milestone. }
+        prerequisite_ids:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          description: Replace the direct prerequisite IDs. Empty clears the links. New links must be active same-workspace tasks and cannot create cycles.
+          items: { type: string, maxLength: 128, pattern: '^tasks:[A-Za-z0-9_-]+$' }
         status:
           type: string
           enum: [todo, doing, done]
@@ -1470,6 +1518,7 @@ components:
           description: Exact case-sensitive tag, at most 128 UTF-8 bytes
         assignee: { type: string, enum: [any, me, unassigned], default: any }
         due: { type: string, enum: [any, overdue, none, range], default: any }
+        milestones_only: { type: boolean, default: false, description: Filter to milestones before pagination. Search returns direct prerequisite progress for the selected rows. }
         due_from:
           type: integer
           format: int64
@@ -1626,6 +1675,18 @@ components:
           minimum: 0
           maximum: 525600
           description: Cumulative logged time in whole minutes.
+        milestone: { type: boolean }
+        prerequisite_ids:
+          type: array
+          maxItems: 12
+          uniqueItems: true
+          items: { type: string }
+        prerequisites_done:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 12
+          description: Current completed direct prerequisites for milestone search rows.
         priority:
           type: string
           enum: [low, normal, high]

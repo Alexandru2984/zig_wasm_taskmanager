@@ -45,6 +45,7 @@ stamp_one task-view.js
 stamp_one saved-views.js
 stamp_one task-planner.js
 stamp_one task-effort.js
+stamp_one task-relationships.js
 stamp_one style.css
 stamp_one reset-password.js
 

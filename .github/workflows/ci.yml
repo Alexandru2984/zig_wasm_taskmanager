@@ -100,6 +100,7 @@ jobs:
           RUN_VERSIONS: '1'
           RUN_SEARCH: '1'
           RUN_EFFORT: '1'
+          RUN_RELATIONSHIPS: '1'
         run: ./scripts/integration_test.sh
 
   ui:

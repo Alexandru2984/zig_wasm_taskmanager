@@ -2307,7 +2307,7 @@ body.reset-page { padding-left: env(safe-area-inset-left); }
 .effort-summary span, .effort-timer span { display: block; color: var(--text-muted); font-size: .8125rem; }
 .effort-summary strong { display: block; font-size: 1.4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .effort-progress { grid-column: 1 / -1; }
-.effort-progress progress {
+.effort-progress progress, .relationship-summary progress {
     display: block;
     appearance: none;
     width: 100%;
@@ -2319,9 +2319,9 @@ body.reset-page { padding-left: env(safe-area-inset-left); }
     color: var(--accent);
     accent-color: var(--accent);
 }
-.effort-progress progress::-webkit-progress-bar { background: var(--surface-3); border-radius: var(--radius-pill); }
-.effort-progress progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
-.effort-progress progress::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-pill); }
+.effort-progress progress::-webkit-progress-bar, .relationship-summary progress::-webkit-progress-bar { background: var(--surface-3); border-radius: var(--radius-pill); }
+.effort-progress progress::-webkit-progress-value, .relationship-summary progress::-webkit-progress-value { background: var(--accent); border-radius: var(--radius-pill); }
+.effort-progress progress::-moz-progress-bar, .relationship-summary progress::-moz-progress-bar { background: var(--accent); border-radius: var(--radius-pill); }
 .effort-progress progress.effort-over::-webkit-progress-value { background: var(--danger); }
 .effort-progress progress.effort-over::-moz-progress-bar { background: var(--danger); }
 .effort-progress p, .effort-preview, .effort-timer p { color: var(--text-muted); font-size: .8125rem; }
@@ -2354,6 +2354,36 @@ body.reset-page { padding-left: env(safe-area-inset-left); }
     .effort-timer p { grid-column: 1 / -1; }
 }
 @media (max-width: 40rem), (pointer: coarse) { .task-effort-chip { min-height: var(--tap); } }
+
+.relationship-chip { color: var(--accent); }
+#taskRelationshipsModal [hidden] { display: none !important; }
+.relationship-modal-content { min-width: 0; max-width: min(42rem, 100%); }
+.relationship-title, .relationship-status { overflow-wrap: anywhere; }
+.relationship-status { color: var(--text-muted); font-size: .875rem; margin-bottom: var(--s3); }
+.relationship-summary { padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.relationship-summary > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+.relationship-summary h3, .relationship-picker h3 { font-size: 1rem; }
+.relationship-summary > div span { font-size: .875rem; font-weight: 700; }
+.relationship-summary progress { margin: var(--s2) 0; }
+.relationship-summary > p, .relationship-help { color: var(--text-muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.relationship-list { display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding: 0; list-style: none; }
+.relationship-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-width: 0; border-top: 1px solid var(--border); padding-top: var(--s2); }
+.relationship-row-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.relationship-row-body strong { display: block; font-size: .875rem; font-weight: 600; }
+.relationship-row-body span { display: block; font-size: .75rem; color: var(--text-muted); }
+.relationship-list button { flex-shrink: 0; min-height: var(--tap); }
+.relationship-milestone { display: flex; align-items: center; gap: var(--s2); margin: var(--s3) 0 var(--s1); min-height: var(--tap); cursor: pointer; }
+.relationship-milestone input { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
+.relationship-picker { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.relationship-search { display: flex; gap: var(--s2); margin: var(--s2) 0; }
+.relationship-search input { min-width: 0; flex: 1; }
+.relationship-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+.relationship-actions button { min-height: var(--tap); }
+.relationship-footer { justify-content: flex-end; margin-top: var(--s4); }
+@media (max-width: 40rem) {
+    .subtask { flex-wrap: wrap; }
+    .subtask-title { min-width: 5rem; }
+}
 
 /* Planning is a calendar first: a single date grid, quiet day cells and an
  * adjacent agenda. The current workspace palette and tap targets carry over. */

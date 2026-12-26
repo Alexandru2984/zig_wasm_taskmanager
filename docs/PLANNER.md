@@ -60,5 +60,7 @@ drag-and-drop, stale versions, workspace revocation and mobile layout. The
 same suite runs with `RUN_UI=1`.
 
 [Task effort](TASK-EFFORT.md) adds estimates and cumulative logged time, visible
-in the agenda. Milestones and task dependencies are separate data-model stages
-in the product roadmap.
+in the agenda. [Dependencies and milestones](TASK-RELATIONSHIPS.md) adds a
+milestone view ordered by deadline, with current prerequisite progress and a
+link to the relationship editor. Milestones also appear in the calendar and
+other agenda views.
