@@ -34,6 +34,9 @@ systemd-sandboxed VPS deployment.
   an unscheduled backlog, and date rescheduling by drag-and-drop or an
   accessible date/time editor. Signed-in planning uses bounded server pages
   scoped to the current workspace; guest planning uses the existing WASM store.
+- [Task effort](docs/TASK-EFFORT.md): estimates, cumulative logged time, manual
+  additions and corrections, and a stopwatch with an explicit save. Available
+  from the list, board and subtasks, including guests.
 - [Private saved views](docs/SAVED-VIEWS.md) per account/workspace across devices,
   with explicit refresh, conflict-safe save/delete and opt-in device import.
   Guest views stay local; teammates do not receive your search text.
@@ -170,6 +173,7 @@ RUN_MAIN_VIEW=1 RUN_SECURITY=1 RUN_TRASH=1 RUN_PAGINATION=1 RUN_VERSIONS=1 RUN_S
 RUN_CAPACITY=1 ./scripts/integration_test.sh # password admission, body size, static containment
 RUN_COMMENTS=1 RUN_COMMENTS_UI=1 ./scripts/integration_test.sh # discussion API, lifecycle and browser
 RUN_PLANNER_UI=1 ./scripts/integration_test.sh # calendar, agenda, deadline editing and scope checks
+RUN_EFFORT=1 RUN_EFFORT_UI=1 ./scripts/integration_test.sh # effort migration, API and browser checks
 node scripts/schema_guard_test.mjs # refuse older portable families before mutation
 ```
 

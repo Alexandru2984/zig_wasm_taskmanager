@@ -28,7 +28,7 @@
     <link rel="apple-touch-icon" href="/favicon.svg">
     <link rel="manifest" href="/site.webmanifest">
     <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/style.css?v=87eb02b7">
+    <link rel="stylesheet" href="/style.css?v=cfba5adb">
 
     <!-- Structured data. The CSP forbids inline <script>, but this is
          application/ld+json, which is data rather than script: the parser
@@ -203,6 +203,10 @@
                     <div class="composer-field">
                         <label for="taskTags">Tags</label>
                         <input type="text" id="taskTags" placeholder="work, urgent" autocomplete="off" maxlength="512">
+                    </div>
+                    <div class="composer-field">
+                        <label for="taskEstimate">Estimate (minutes)</label>
+                        <input type="number" id="taskEstimate" min="0" max="525600" step="1" inputmode="numeric" placeholder="No estimate">
                     </div>
                     <div class="composer-field composer-notes">
                         <label for="taskNotes">Notes</label>
@@ -630,6 +634,43 @@
         </div>
     </div>
 
+    <div class="modal" id="taskEffortModal" role="dialog" aria-modal="true" aria-labelledby="taskEffortTitle" hidden>
+        <div class="modal-overlay" data-action="hide-modal" data-target="taskEffortModal"></div>
+        <div class="modal-content effort-modal-content">
+            <button type="button" class="modal-close" data-action="hide-modal" data-target="taskEffortModal" aria-label="Close task time">×</button>
+            <h2 id="taskEffortTitle">Task time</h2>
+            <p class="modal-desc effort-title" id="effortTaskTitle"></p>
+            <div class="effort-summary" id="effortSummary" hidden>
+                <div><span>Estimated</span><strong id="effortEstimated"></strong></div>
+                <div><span>Logged</span><strong id="effortLogged"></strong></div>
+                <div class="effort-progress"><progress id="effortProgress" max="1" value="0" aria-label="Logged time relative to estimate"></progress><p id="effortRemaining"></p></div>
+            </div>
+            <p id="effortStatus" class="effort-status" role="status" tabindex="-1" aria-live="polite"></p>
+            <form id="effortForm" hidden>
+                <div class="effort-inputs">
+                    <div><label for="effortEstimate">Estimate (minutes)</label><input id="effortEstimate" type="number" min="0" max="525600" step="1" required inputmode="numeric"></div>
+                    <div><label for="effortMode">Time action</label><select id="effortMode"><option value="add">Log more time</option><option value="total">Correct total</option></select></div>
+                    <div><label id="effortDurationLabel" for="effortDuration">Minutes to add</label><input id="effortDuration" type="number" min="0" max="525600" step="1" required inputmode="numeric"></div>
+                </div>
+                <p class="effort-preview" id="effortPreview"></p>
+                <div class="effort-timer" id="effortTimer">
+                    <div><span>Stopwatch</span><output id="effortElapsed" aria-live="off">00:00:00</output></div>
+                    <div class="effort-actions">
+                        <button class="btn btn-secondary btn-sm" type="button" id="effortTimerToggle">Start</button>
+                        <button class="btn btn-ghost btn-sm" type="button" id="effortTimerReset">Reset</button>
+                        <button class="btn btn-ghost btn-sm" type="button" id="effortUseElapsed">Use elapsed</button>
+                    </div>
+                    <p>Use elapsed to add rounded-up minutes to your draft. Save to record them.</p>
+                </div>
+                <button class="btn btn-primary" type="submit" id="effortSave">Save time</button>
+            </form>
+            <div class="effort-actions effort-footer">
+                <button class="btn btn-secondary btn-sm" type="button" id="effortRefresh">Refresh</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-action="hide-modal" data-target="taskEffortModal">Close</button>
+            </div>
+        </div>
+    </div>
+
     <div class="modal" id="plannerModal" role="dialog" aria-modal="true" aria-labelledby="plannerTitle" hidden>
         <div class="modal-overlay" data-action="hide-modal" data-target="plannerModal"></div>
         <div class="modal-content planner-modal-content">
@@ -883,12 +924,13 @@
     </div>
 
     <script src="/task-dates.js?v=456cba98"></script>
-    <script src="/app.js?v=d6037b3f"></script>
-    <script src="/task-templates.js?v=15389f08"></script>
+    <script src="/app.js?v=c20c678b"></script>
+    <script src="/task-templates.js?v=294b0fb8"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>
-    <script src="/task-view.js?v=b8cacdf1"></script>
+    <script src="/task-view.js?v=5a1488cf"></script>
     <script src="/saved-views.js?v=bc7505e3"></script>
-    <script src="/task-planner.js?v=b0a4e2ce"></script>
+    <script src="/task-planner.js?v=e9311ce2"></script>
+    <script src="/task-effort.js?v=7ff2c239"></script>
 </body>
 </html>

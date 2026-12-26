@@ -189,7 +189,7 @@ function plannerRenderRow(task) {
     const text = document.createElement('div');
     const title = document.createElement('div'); title.className = `planner-task-title${task.completed ? ' completed' : ''}`; title.textContent = task.title;
     const meta = document.createElement('p'); meta.className = 'planner-meta';
-    const details = [task.parent_id ? 'Subtask' : '', task.due_date ? formatDate(task.due_date) : 'No deadline', STATUS_LABEL[taskStatus(task)], task.priority === 'high' ? 'High priority' : '', isOverdue(task) ? 'Overdue' : ''].filter(Boolean);
+    const details = [task.parent_id ? 'Subtask' : '', task.due_date ? formatDate(task.due_date) : 'No deadline', STATUS_LABEL[taskStatus(task)], task.priority === 'high' ? 'High priority' : '', isOverdue(task) ? 'Overdue' : '', taskEffortSummary(task)].filter(Boolean);
     meta.textContent = details.join(' · '); text.append(title, meta);
     const actions = document.createElement('div'); actions.className = 'planner-row-actions';
     actions.append(plannerMakeAction('Open task', 'open-task', task.id));

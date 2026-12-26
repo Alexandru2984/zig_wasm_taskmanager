@@ -184,6 +184,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "018_task_comments")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "019_mentions_inbox")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "020_task_templates")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "021_task_effort")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -476,6 +477,14 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         \\DEFINE INDEX IF NOT EXISTS template_owner ON personal_task_templates FIELDS owner_id UNIQUE;
         \\DEFINE FIELD IF NOT EXISTS getting_started_hidden ON users TYPE bool DEFAULT false;
         \\DEFINE FIELD IF NOT EXISTS getting_started_version ON users TYPE int DEFAULT 0 ASSERT $value >= 0 AND $value <= 9007199254740991;
+    );
+
+    try runMigration(allocator, "021_task_effort",
+        // Defaults are not retroactive in SurrealDB. Optional fields let old
+        // records remain writable without a full-table rewrite; absent means
+        // zero in the domain model, and every explicit value is bounded.
+        \\DEFINE FIELD IF NOT EXISTS estimate_minutes ON tasks TYPE option<int> DEFAULT 0 ASSERT $value == NONE OR ($value >= 0 AND $value <= 525600);
+        \\DEFINE FIELD IF NOT EXISTS tracked_minutes ON tasks TYPE option<int> DEFAULT 0 ASSERT $value == NONE OR ($value >= 0 AND $value <= 525600);
     );
 
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
@@ -1397,6 +1406,8 @@ pub const NewTask = struct {
     notes: []const u8 = "",
     tags: []const []const u8 = &.{},
     due_date: ?[]const u8 = null,
+    estimate_minutes: i64 = 0,
+    tracked_minutes: i64 = 0,
     status: []const u8 = "todo",
     recurrence: []const u8 = "none",
     /// Set to make this task a subtask of another.
@@ -1416,7 +1427,7 @@ pub fn createTask(allocator: std.mem.Allocator, task: NewTask) ![]u8 {
     try w.writeAll("user_id = $user_id, workspace_id = $workspace_id, title = $title, " ++
         "priority = $priority, notes = $notes, tags = $tags, status = $status, " ++
         "recurrence = $recurrence, completed = $completed, reminder_sent = false, " ++
-        "reminder_attempts = 0, created_at = time::now()");
+        "reminder_attempts = 0, created_at = time::now(), estimate_minutes = $estimate_minutes, tracked_minutes = $tracked_minutes");
 
     const has_due = task.due_date != null and task.due_date.?.len > 0;
     if (has_due) try w.writeAll(", due_date = <datetime>$due_date");
@@ -1458,6 +1469,8 @@ pub fn createTask(allocator: std.mem.Allocator, task: NewTask) ![]u8 {
         .recurrence = task.recurrence,
         .completed = std.mem.eql(u8, task.status, "done"),
         .due_date = due_bind,
+        .estimate_minutes = task.estimate_minutes,
+        .tracked_minutes = task.tracked_minutes,
         // Bound unconditionally because the bind list is comptime, but only
         // referenced by the statement when the caller supplied one.
         .parent_id = rec(task.parent_id orelse "tasks:unset"),
@@ -1691,6 +1704,8 @@ pub const TaskPatch = struct {
     /// Null leaves the stored value alone — which is why this cannot simply be
     /// an optional string with null meaning "clear".
     due_date: ?[]const u8 = null,
+    estimate_minutes: ?i64 = null,
+    tracked_minutes: ?i64 = null,
     status: ?[]const u8 = null,
     recurrence: ?[]const u8 = null,
     /// Same convention as due_date: empty clears the assignment.
@@ -1725,6 +1740,8 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
     if (patch.completed != null or patch.toggle) try w.writeAll(", completed = $completed");
     if (patch.tags != null) try w.writeAll(", tags = $tags");
     if (patch.recurrence != null) try w.writeAll(", recurrence = $recurrence");
+    if (patch.estimate_minutes != null) try w.writeAll(", estimate_minutes = $estimate_minutes");
+    if (patch.tracked_minutes != null) try w.writeAll(", tracked_minutes = $tracked_minutes");
     // Completion and the board column are two views of one fact, so writing
     // either keeps the other consistent. Letting them drift would mean a task
     // shown in the Done column that the task list still counts as outstanding.
@@ -1764,7 +1781,7 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         \\IF $spawn {{
         \\    CREATE tasks SET user_id = $task.user_id, workspace_id = $task.workspace_id, title = $task.title,
         \\        priority = $task.priority, notes = $task.notes, tags = $task.tags, recurrence = $task.recurrence,
-        \\        assignee_id = $task.assignee_id, parent_id = $task.parent_id,
+        \\        assignee_id = $task.assignee_id, parent_id = $task.parent_id, estimate_minutes = ($task.estimate_minutes ?? 0), tracked_minutes = 0,
         \\        due_date = <datetime>$next_due, status = "todo", completed = false;
         \\    UPDATE $record_id SET recurrence_spawned = true;
         \\}};
@@ -1798,6 +1815,8 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         .completed = if (patch.toggle) !before.completed else patch.completed orelse false,
         .tags = patch.tags orelse &[_][]const u8{},
         .due_date = due_bind,
+        .estimate_minutes = patch.estimate_minutes orelse 0,
+        .tracked_minutes = patch.tracked_minutes orelse 0,
         .status = patch.status orelse "todo",
         .recurrence = patch.recurrence orelse "none",
         .assignee_id = rec(if (patch.assignee_id) |a| (if (a.len == 0) "users:unset" else a) else "users:unset"),
@@ -1903,7 +1922,7 @@ pub fn deleteOtherUserSessions(allocator: std.mem.Allocator, user_id: []const u8
 /// join result it would only have to take apart again.
 pub fn exportUserTasks(allocator: std.mem.Allocator, user_id: []const u8) ![]u8 {
     return queryWithVars(allocator,
-        \\SELECT id, title, notes, tags, completed, priority, due_date, created_at, updated_at, workspace_id, status, recurrence, parent_id, assignee_id, deleted_at, delete_batch, version FROM tasks WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id) OR (user_id = $user_id AND workspace_id = NONE) ORDER BY created_at DESC;
+        \\SELECT id, title, notes, tags, completed, priority, due_date, (estimate_minutes ?? 0) AS estimate_minutes, (tracked_minutes ?? 0) AS tracked_minutes, created_at, updated_at, workspace_id, status, recurrence, parent_id, assignee_id, deleted_at, delete_batch, version FROM tasks WHERE workspace_id IN (SELECT VALUE workspace_id FROM workspace_members WHERE user_id = $user_id) OR (user_id = $user_id AND workspace_id = NONE) ORDER BY created_at DESC;
     , .{ .user_id = rec(user_id) });
 }
 

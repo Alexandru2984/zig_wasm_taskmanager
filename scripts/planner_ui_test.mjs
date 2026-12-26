@@ -191,7 +191,7 @@ try {
     await check('guest scheduling uses WebAssembly and works on a phone', async () => {
         await mobile.click('#composerToggle'); await mobile.fill('#taskInput', 'Guest planning task');
         await mobile.selectOption('#taskPriority', 'high'); await mobile.fill('#taskNotes', 'Keep these notes');
-        await mobile.fill('#taskTags', 'offline, plan'); await mobile.click('#taskForm button[type=submit]');
+        await mobile.fill('#taskTags', 'offline, plan'); await mobile.fill('#taskEstimate', '90'); await mobile.click('#taskForm button[type=submit]');
         await mobile.waitForSelector('.task-item');
         await mobile.click('#openPlanner'); await waitPlan(mobile);
         assert.equal(await mobile.evaluate(() => planner.mode), 'week');
@@ -205,7 +205,7 @@ try {
         await mobile.click(`[data-planner-day-select="${late}"]`);
         assert.ok((await mobile.locator('#plannerAgendaItems').textContent()).includes('Guest planning task'));
         await mobile.reload({ waitUntil: 'networkidle' }); await mobile.waitForFunction(() => wasmReady());
-        assert.ok(await mobile.evaluate(day => getAnonTasks().some(task => task.title === 'Guest planning task' && plannerLocalDateTime(task.due_date) === `${day}T12:15` && task.priority === 'high' && task.notes === 'Keep these notes' && task.tags.includes('plan')), late));
+        assert.ok(await mobile.evaluate(day => getAnonTasks().some(task => task.title === 'Guest planning task' && plannerLocalDateTime(task.due_date) === `${day}T12:15` && task.priority === 'high' && task.notes === 'Keep these notes' && task.tags.includes('plan') && task.estimate_minutes === 90), late));
         await mobile.click('#openPlanner'); await waitPlan(mobile); await jump(mobile, late);
         await mobile.click('[data-planner-mode="day"]'); await waitPlan(mobile);
         await mobile.click('[data-plan-action="reschedule"]'); await mobile.click('#plannerClearDate'); await waitPlan(mobile);

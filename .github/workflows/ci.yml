@@ -99,6 +99,7 @@ jobs:
           RUN_PAGINATION: '1'
           RUN_VERSIONS: '1'
           RUN_SEARCH: '1'
+          RUN_EFFORT: '1'
         run: ./scripts/integration_test.sh
 
   ui:

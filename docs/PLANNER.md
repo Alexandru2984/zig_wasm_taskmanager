@@ -59,5 +59,6 @@ application and SurrealDB, including signed-in pages, guest rescheduling,
 drag-and-drop, stale versions, workspace revocation and mobile layout. The
 same suite runs with `RUN_UI=1`.
 
-Estimates, time tracking, milestones and task dependencies are separate
-planning data-model stages in the product roadmap.
+[Task effort](TASK-EFFORT.md) adds estimates and cumulative logged time, visible
+in the agenda. Milestones and task dependencies are separate data-model stages
+in the product roadmap.

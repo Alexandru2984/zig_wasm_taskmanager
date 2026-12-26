@@ -307,6 +307,7 @@ pub fn createTask(r: zap.Request, req_alloc: std.mem.Allocator) !void {
     const status = request.status orelse "todo";
     const recurrence = request.recurrence orelse "none";
     if (!try validateTaskFields(r, priority, status, recurrence, request.notes, request.tags)) return;
+    if (!try validateEffort(r, request.estimate_minutes, request.tracked_minutes)) return;
 
     const workspace_id = if (request.workspace_id) |workspace|
         workspace
@@ -378,6 +379,8 @@ pub fn createTask(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         .notes = request.notes orelse "",
         .tags = request.tags orelse &.{},
         .due_date = request.due_date,
+        .estimate_minutes = request.estimate_minutes orelse 0,
+        .tracked_minutes = request.tracked_minutes orelse 0,
         .status = status,
         .recurrence = recurrence,
         .parent_id = request.parent_id,
@@ -416,6 +419,8 @@ fn toResponse(task: models.Task) models.TaskResponse {
         .completed = task.completed,
         .created_at = task.created_at,
         .due_date = task.due_date,
+        .estimate_minutes = task.estimate_minutes,
+        .tracked_minutes = task.tracked_minutes,
         .priority = task.priority,
         .reminder_sent = task.reminder_sent,
         .notes = task.notes,
@@ -480,6 +485,18 @@ fn validateTaskFields(
 const MAX_TAGS = 12;
 const MAX_TAG_LEN = 32;
 
+fn validateEffort(r: zap.Request, estimate: ?i64, tracked: ?i64) !bool {
+    for ([_]?i64{ estimate, tracked }) |field| {
+        if (field) |minutes| {
+            if (minutes < 0 or minutes > models.max_task_minutes) {
+                try http.jsonError(r, 400, "Task effort must be between 0 and 525600 whole minutes");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 fn validateTags(tags: []const []const u8) bool {
     if (tags.len > MAX_TAGS) return false;
     for (tags) |tag| {
@@ -523,6 +540,7 @@ pub fn updateTask(r: zap.Request, task_id: []const u8, req_alloc: std.mem.Alloca
         }
     }
     if (!try validateTaskFields(r, request.priority, request.status, request.recurrence, request.notes, request.tags)) return;
+    if (!try validateEffort(r, request.estimate_minutes, request.tracked_minutes)) return;
     // An empty due_date is the documented way to clear one, so it skips the
     // format check that a real value must pass.
     if (request.due_date) |dd| {
@@ -580,6 +598,8 @@ pub fn updateTask(r: zap.Request, task_id: []const u8, req_alloc: std.mem.Alloca
         .completed = request.completed,
         .tags = request.tags,
         .due_date = request.due_date,
+        .estimate_minutes = request.estimate_minutes,
+        .tracked_minutes = request.tracked_minutes,
         .status = request.status,
         .recurrence = request.recurrence,
         .assignee_id = request.assignee_id,

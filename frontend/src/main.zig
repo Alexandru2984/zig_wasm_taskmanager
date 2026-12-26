@@ -13,6 +13,7 @@ const MAX_NOTES_LEN = 5001;
 /// another pair of exports; one string that JS splits on commas is the same
 /// data with a fraction of the surface.
 const MAX_TAGS_LEN = 513;
+const MAX_TASK_MINUTES = 525600;
 
 const Task = struct {
     id: u32,
@@ -25,6 +26,8 @@ const Task = struct {
     tags: [MAX_TAGS_LEN]u8,
     tags_len: usize,
     priority: u8, // 0 = normal, 1 = high, 2 = low
+    estimate_minutes: u32,
+    tracked_minutes: u32,
     completed: bool,
     active: bool,
 };
@@ -98,6 +101,8 @@ export fn addTask(
             next_id += 1;
             task.active = true;
             task.completed = false;
+            task.estimate_minutes = 0;
+            task.tracked_minutes = 0;
             task.title_len = t_len;
             @memcpy(task.title[0..t_len], title_ptr[0..t_len]);
             setField(&task.due, &task.due_len, due_ptr, due_len);
@@ -193,6 +198,25 @@ export fn getTaskCompleted(id: u32) bool {
 
 export fn getTaskPriority(id: u32) u8 {
     if (findById(id)) |task| return task.priority;
+    return 0;
+}
+
+export fn setTaskEffort(id: u32, estimate: u32, tracked: u32) bool {
+    if (estimate > MAX_TASK_MINUTES or tracked > MAX_TASK_MINUTES) return false;
+    const task = findById(id) orelse return false;
+    task.estimate_minutes = estimate;
+    task.tracked_minutes = tracked;
+    js_renderTasks();
+    return true;
+}
+
+export fn getTaskEstimate(id: u32) u32 {
+    if (findById(id)) |task| return task.estimate_minutes;
+    return 0;
+}
+
+export fn getTaskTracked(id: u32) u32 {
+    if (findById(id)) |task| return task.tracked_minutes;
     return 0;
 }
 

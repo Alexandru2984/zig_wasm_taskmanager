@@ -1271,6 +1271,18 @@ components:
         due_date:
           type: string
           nullable: true
+        estimate_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          default: 0
+          description: Task estimate in whole minutes. Zero means no estimate.
+        tracked_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          default: 0
+          description: Cumulative logged time in whole minutes.
         priority:
           type: string
           enum: [low, normal, high]
@@ -1337,6 +1349,16 @@ components:
             An empty string clears the due date. Omitting the field leaves it
             unchanged, which is why this is not a nullable date. A value must
             be in the future.
+        estimate_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          description: Replace the estimate. Zero clears it.
+        tracked_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          description: Replace the cumulative logged total. To add time, calculate the new total from the task version supplied in If-Match.
         status:
           type: string
           enum: [todo, doing, done]
@@ -1594,6 +1616,16 @@ components:
         due_date:
           type: string
           nullable: true
+        estimate_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          description: Estimate in whole minutes. Zero means no estimate.
+        tracked_minutes:
+          type: integer
+          minimum: 0
+          maximum: 525600
+          description: Cumulative logged time in whole minutes.
         priority:
           type: string
           enum: [low, normal, high]

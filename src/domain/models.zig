@@ -28,6 +28,8 @@ pub const Task = struct {
     completed: bool = false,
     created_at: []const u8, // SurrealDB returns datetime as string in JSON
     due_date: ?[]const u8 = null,
+    estimate_minutes: i64 = 0,
+    tracked_minutes: i64 = 0,
     priority: []const u8 = "normal",
     reminder_sent: bool = false,
     reminder_attempts: i64 = 0,
@@ -86,10 +88,14 @@ pub const ChangePasswordRequest = struct {
 
 // --- Tasks ---
 
+pub const max_task_minutes = 525600;
+
 pub const CreateTaskRequest = struct {
     title: []const u8,
     workspace_id: ?[]const u8 = null,
     due_date: ?[]const u8 = null,
+    estimate_minutes: ?i64 = null,
+    tracked_minutes: ?i64 = null,
     priority: ?[]const u8 = null,
     notes: ?[]const u8 = null,
     tags: ?[]const []const u8 = null,
@@ -109,6 +115,8 @@ pub const TaskResponse = struct {
     completed: bool,
     created_at: []const u8,
     due_date: ?[]const u8 = null,
+    estimate_minutes: i64 = 0,
+    tracked_minutes: i64 = 0,
     priority: []const u8 = "normal",
     reminder_sent: bool = false,
     notes: []const u8 = "",
@@ -130,6 +138,8 @@ pub const UpdateTaskRequest = struct {
     completed: ?bool = null,
     tags: ?[]const []const u8 = null,
     due_date: ?[]const u8 = null,
+    estimate_minutes: ?i64 = null,
+    tracked_minutes: ?i64 = null,
     status: ?[]const u8 = null,
     recurrence: ?[]const u8 = null,
     /// Empty string clears the assignment, matching due_date's convention.
@@ -324,6 +334,8 @@ pub const ExportTask = struct {
     completed: bool = false,
     priority: []const u8 = "normal",
     due_date: ?[]const u8 = null,
+    estimate_minutes: i64 = 0,
+    tracked_minutes: i64 = 0,
     created_at: []const u8,
     updated_at: ?[]const u8 = null,
     workspace_id: ?[]const u8 = null,

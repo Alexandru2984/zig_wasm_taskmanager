@@ -91,10 +91,31 @@ FACIL_DIR="$(dirname "$(realpath "$FACIL_LIBRARY")")"
 
 # Exercise the same separation as production: root applies migrations once;
 # the serving process has only a database-scoped EDITOR credential.
-( cd "$WORKDIR" && env -i PATH="$PATH" LD_LIBRARY_PATH="$FACIL_DIR" \
-    SURREAL_URL="http://127.0.0.1:$DB_PORT" SURREAL_NS=taskmanager_it SURREAL_DB=main \
-    SURREAL_USER=itroot SURREAL_PASS=itpass DB_MIGRATE_ONLY=1 \
-    "$WORKDIR/build/bin/taskmanager" > "$WORKDIR/app.log" 2>&1 )
+apply_migrations() {
+    ( cd "$WORKDIR" && env -i PATH="$PATH" LD_LIBRARY_PATH="$FACIL_DIR" \
+        SURREAL_URL="http://127.0.0.1:$DB_PORT" SURREAL_NS=taskmanager_it SURREAL_DB=main \
+        SURREAL_USER=itroot SURREAL_PASS=itpass DB_MIGRATE_ONLY=1 \
+        "$WORKDIR/build/bin/taskmanager" > "$WORKDIR/app.log" 2>&1 )
+}
+apply_migrations
+if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    # Recreate the pre-effort schema in this disposable database, insert an
+    # existing task, then exercise the real upgrade before starting the app.
+    curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
+        -H 'Accept: application/json' --data-binary '
+        REMOVE FIELD estimate_minutes ON tasks;
+        REMOVE FIELD tracked_minutes ON tasks;
+        DELETE schema_migrations WHERE version = "021_task_effort";
+        CREATE users:effort_legacy SET name = "Legacy effort fixture", email = "legacy-effort@example.invalid", password_hash = "reset-required", email_verified = true;
+        CREATE workspaces:effort_legacy SET name = "Legacy effort fixture", owner_id = users:effort_legacy;
+        CREATE workspace_members SET user_id = users:effort_legacy, workspace_id = workspaces:effort_legacy, role = "owner";
+        CREATE tasks:effort_legacy SET user_id = users:effort_legacy, workspace_id = workspaces:effort_legacy, title = "Existing task", notes = "Preserved notes";' \
+        "http://127.0.0.1:$DB_PORT/sql" | node -e '
+        let s=""; process.stdin.on("data", x => s+=x); process.stdin.on("end", () => {
+            if (JSON.parse(s).some(r => r.status !== "OK")) process.exit(1);
+        });'
+    apply_migrations
+fi
 curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
     -H 'Accept: application/json' --data-binary \
     'DEFINE USER itapp ON DATABASE PASSWORD "integration-only-app" ROLES EDITOR;' \
@@ -231,6 +252,11 @@ fi
 if [ "${RUN_UI:-0}" = 1 ] || [ "${RUN_PLANNER_UI:-0}" = 1 ]; then
     say "Calendar, agenda and deadline rescheduling"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/planner_ui_test.mjs
+fi
+if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    say "Task estimates and time tracking"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
+        RUN_EFFORT_UI="${RUN_EFFORT_UI:-${RUN_UI:-0}}" node scripts/effort_test.mjs
 fi
 if [ "${RUN_QUOTAS:-0}" = 1 ]; then
     say "Transactional task quotas, usage and synthetic mixed load"

@@ -67,6 +67,9 @@ pub fn build(b: *std.Build) void {
         "getTaskTagsLen",
         "getTaskPriority",
         "getTaskCompleted",
+        "setTaskEffort",
+        "getTaskEstimate",
+        "getTaskTracked",
         "allocString",
         "freeString",
     };

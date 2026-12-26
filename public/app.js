@@ -312,6 +312,7 @@ async function checkAuth() {
 
 function showLoggedIn(user) {
     if (state.user !== user) resetPlanner();
+    if (state.user !== user) resetTaskEffort();
     if (state.user !== user) { resetTaskComments(); resetNotifications(); resetTaskTemplates(); resetGettingStarted(); }
     if (state.user?.id !== user.id) resetMainView();
     if (state.user !== user) resetUsage(true);
@@ -377,6 +378,7 @@ function renderVerifiedBadge(user) {
 
 function showLoggedOut() {
     resetPlanner();
+    resetTaskEffort();
     resetComposer();
     resetTaskComments();
     resetNotifications();
@@ -671,7 +673,7 @@ function wasmReadStr(ptr, len) {
 const priorityToCode = (p) => (p === 'high' ? 1 : p === 'low' ? 2 : 0);
 const priorityFromCode = (c) => (c === 1 ? 'high' : c === 2 ? 'low' : 'normal');
 
-function wasmAddTask(title, dueDate, priority, notes = '', tags = []) {
+function wasmAddTask(title, dueDate, priority, notes = '', tags = [], estimate = 0, tracked = 0) {
     const t = wasmStr(title);
     const d = wasmStr(dueDate || '');
     const n = wasmStr(notes || '');
@@ -683,6 +685,7 @@ function wasmAddTask(title, dueDate, priority, notes = '', tags = []) {
         n.ptr, n.len, g.ptr, g.len,
     );
     wasm.freeString();
+    if (id) wasm.setTaskEffort(id, effortMinutes(estimate), effortMinutes(tracked));
     return id;
 }
 
@@ -712,6 +715,8 @@ function wasmGetTasks() {
             completed: wasm.getTaskCompleted(id),
             due_date: wasmReadStr(wasm.getTaskDue(id), wasm.getTaskDueLen(id)) || null,
             priority: priorityFromCode(wasm.getTaskPriority(id)),
+            estimate_minutes: wasm.getTaskEstimate(id),
+            tracked_minutes: wasm.getTaskTracked(id),
             notes: wasmReadStr(wasm.getTaskNotes(id), wasm.getTaskNotesLen(id)),
             tags: tags ? tags.split(',').filter(Boolean) : [],
             created_at: null,
@@ -734,12 +739,14 @@ function writeSnapshot(tasks) {
         localStorage.setItem('localTasks', JSON.stringify(tasks.map(t => ({
             title: t.title, completed: t.completed, due_date: t.due_date,
             priority: t.priority, notes: t.notes, tags: t.tags,
+            estimate_minutes: effortMinutes(t.estimate_minutes), tracked_minutes: effortMinutes(t.tracked_minutes),
         }))));
-    } catch (_) { /* quota or private mode */ }
+        return true;
+    } catch (_) { return false; /* quota or private mode */ }
 }
 
 function persistAnon() {
-    writeSnapshot(wasmGetTasks());
+    return writeSnapshot(wasmGetTasks());
 }
 
 function hydrateAnon() {
@@ -747,7 +754,7 @@ function hydrateAnon() {
     suppressRender = true;
     wasm.clearAll();
     for (const t of readSnapshot()) {
-        const id = wasmAddTask(t.title, t.due_date, t.priority, t.notes, t.tags);
+        const id = wasmAddTask(t.title, t.due_date, t.priority, t.notes, t.tags, t.estimate_minutes, t.tracked_minutes);
         if (id && t.completed) wasm.toggleTask(id);
     }
     suppressRender = false;
@@ -760,19 +767,23 @@ function getAnonTasks() {
     }));
 }
 
-function anonAdd(title, dueDate, priority, notes = '', tags = []) {
+function anonAdd(title, dueDate, priority, notes = '', tags = [], estimate = 0) {
     suppressRender = true;
     if (wasmReady()) {
-        if (!wasmAddTask(title, dueDate, priority, notes, tags)) {
+        if (!wasmAddTask(title, dueDate, priority, notes, tags, estimate)) {
             suppressRender = false;
             toast('Guest storage holds up to 200 tasks. Remove a task before adding another.', 'error');
             return false;
         }
-        persistAnon();
+        if (!persistAnon()) toast('Task created for this session. Browser storage is unavailable.', 'info');
     } else {
         const snap = readSnapshot();
-        snap.push({ title, completed: false, due_date: dueDate, priority, notes, tags });
-        writeSnapshot(snap);
+        snap.push({ title, completed: false, due_date: dueDate, priority, notes, tags, estimate_minutes: estimate, tracked_minutes: 0 });
+        if (!writeSnapshot(snap)) {
+            suppressRender = false;
+            toast('Could not save this task to browser storage.', 'error');
+            return false;
+        }
     }
     suppressRender = false;
     return true;
@@ -796,6 +807,22 @@ function anonUpdate(id, patch) {
         }
     }
     suppressRender = false;
+}
+
+function anonSetEffort(id, estimate, tracked) {
+    if (!validEffortMinutes(estimate) || !validEffortMinutes(tracked)) return { ok: false };
+    if (wasmReady()) {
+        suppressRender = true;
+        try {
+            if (!wasm.setTaskEffort(Number(id), estimate, tracked)) return { ok: false };
+            return { ok: true, persisted: persistAnon() };
+        } finally { suppressRender = false; }
+    }
+    const snapshot = readSnapshot(), task = snapshot[Number(id)];
+    if (!task) return { ok: false };
+    Object.assign(task, { estimate_minutes: estimate, tracked_minutes: tracked });
+    const persisted = writeSnapshot(snapshot);
+    return { ok: persisted, persisted };
 }
 
 function anonToggle(id) {
@@ -835,15 +862,18 @@ async function initWasm() {
                 js_renderTasks: () => { if (!suppressRender) loadTasks(); },
             },
         };
-        const response = await fetch('/app.wasm?v=415841ca');
+        const response = await fetch('/app.wasm?v=5929bb98');
         if (!response.ok) throw new Error('WASM fetch failed');
         const bytes = await response.arrayBuffer();
         const result = await WebAssembly.instantiate(bytes, importObject);
         wasm = result.instance.exports;
+        if (typeof wasm.setTaskEffort !== 'function' || typeof wasm.getTaskEstimate !== 'function' || typeof wasm.getTaskTracked !== 'function') throw new Error('Outdated WASM');
         wasmMemory = wasm.memory;
         wasm.init();
         hydrateAnon();
     } catch (_) {
+        wasm = null; wasmMemory = null;
+        suppressRender = false;
         console.log('Running without WASM; using localStorage');
     }
 }
@@ -880,6 +910,7 @@ async function loadWorkspaces() {
     queueMicrotask(refreshNotificationSummary);
     if (!state.workspaces.some(w => w.id === state.currentWorkspaceId)) {
         resetPlanner();
+        resetTaskEffort();
         resetComposer();
         resetTaskComments();
         resetNotifications();
@@ -921,12 +952,14 @@ function renderWorkspaceBar() {
     $('taskForm').querySelector('button[type="submit"]').disabled = !writable;
     renderGettingStarted();
     if (templateContext) templateControls();
+    renderEffortControls();
 }
 
 function switchWorkspace(id) {
-    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || plannerDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
+    if ((hasComposerDraft() || taskCommentsDirty() || notificationsDirty() || taskTemplatesDirty() || plannerDirty() || effortDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) && !window.confirm('Discard unsaved task edits and switch workspace?')) { renderWorkspaceBar(); return; }
     resetComposer();
     resetPlanner();
+    resetTaskEffort();
     resetTaskComments();
     resetNotifications();
     resetTaskTemplates();
@@ -1546,6 +1579,7 @@ function renderTaskItem(task) {
     if (progress) {
         meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
     }
+    meta.append(taskEffortButton(task));
 
     if (meta.childElementCount) content.appendChild(meta);
 
@@ -1612,6 +1646,7 @@ function renderSubtask(task) {
     title.textContent = task.title;
 
     li.append(box, title);
+    li.append(taskEffortButton(task));
     if (canWrite()) {
         li.appendChild(iconButton('Delete subtask', '×', 'icon-btn btn-delete', { id: task.id, act: 'delete' }));
     }
@@ -1973,6 +2008,7 @@ function renderCard(task, status) {
     if (assignee) meta.appendChild(badge(assignee, 'task-assignee'));
     const progress = subtaskProgress(task.id);
     if (progress) meta.appendChild(badge(`☑ ${progress.done}/${progress.total}`, 'task-badge'));
+    meta.append(taskEffortButton(task));
     if (meta.childElementCount) li.appendChild(meta);
     if (isLoggedIn() && task.workspace_id) li.append(taskCommentButton(task));
 
@@ -2128,20 +2164,22 @@ function taskTextError(title, notes, tags) {
     return '';
 }
 
-async function addTask(title, dueDate, priority, tags, notes = '') {
+async function addTask(title, dueDate, priority, tags, notes = '', estimate = 0) {
     const textError = taskTextError(title, notes, tags);
     if (textError) { toast(textError, 'error'); return false; }
+    if (!validEffortMinutes(estimate)) { toast('Enter a valid estimate in whole minutes.', 'error'); return false; }
     dueDate = toApiDueDate(dueDate);
     if (!isLoggedIn()) {
         // Tags used to be dropped here: the composer collected them and the
         // signed-out path simply did not carry them, so they vanished without
         // a word. The WASM store holds them now.
-        if (!anonAdd(title, dueDate, priority, notes, tags)) return false;
+        if (!anonAdd(title, dueDate, priority, notes, tags, estimate)) return false;
         await loadTasks();
         return true;
     }
 
     const body = { title, priority };
+    if (estimate) body.estimate_minutes = estimate;
     if (notes) body.notes = notes;
     if (dueDate) body.due_date = dueDate;
     if (tags.length) body.tags = tags;
@@ -2482,12 +2520,13 @@ function csvField(value) {
 
 function tasksAsCsv(tasks = workspaceTasks()) {
     const columns = ['id', 'title', 'notes', 'status', 'completed', 'priority',
-        'due_date', 'tags', 'recurrence', 'parent_id', 'created_at'];
+        'due_date', 'tags', 'recurrence', 'parent_id', 'created_at', 'estimate_minutes', 'tracked_minutes'];
     const rows = [columns.join(',')];
 
     for (const task of tasks) {
         rows.push(columns.map(c => {
             if (c === 'tags') return csvField((task.tags || []).join(' '));
+            if (c === 'estimate_minutes' || c === 'tracked_minutes') return effortMinutes(task[c]);
             return csvField(task[c]);
         }).join(','));
     }
@@ -3202,6 +3241,11 @@ function showModal(id) {
 function hideModal(id, force = false) {
     const modal = $(id);
     if (!modal) return;
+    const effortTaskId = id === 'taskEffortModal' ? effortContext?.id : null;
+    if (id === 'taskEffortModal') {
+        if (!force && effortDirty() && !window.confirm('Discard unsaved time changes and close? A submitted change may still finish.')) return;
+        clearTaskEffort();
+    }
     if (id === 'plannerModal') {
         if (!force && plannerDirty() && !window.confirm('Discard the deadline draft? A submitted change may still finish.')) return;
         clearPlanner();
@@ -3233,6 +3277,7 @@ function hideModal(id, force = false) {
     modal.querySelectorAll('.code-input.filled').forEach(el => el.classList.remove('filled'));
 
     if (lastFocused && document.contains(lastFocused)) lastFocused.focus();
+    else if (effortTaskId != null) (document.querySelector(`[data-action="open-effort"][data-id="${CSS.escape(effortTaskId)}"]`) || $('taskInput')).focus();
 }
 
 function switchModal(fromId, toId) {
@@ -3543,7 +3588,7 @@ let composerSubmission = null;
 
 function hasComposerDraft() {
     return Boolean($('taskInput').value.trim() || $('taskNotes').value.trim() || $('taskDueDate').value ||
-        $('taskTags').value.trim() || $('taskPriority').value !== 'normal');
+        $('taskTags').value.trim() || $('taskPriority').value !== 'normal' || $('taskEstimate').value);
 }
 
 function resetComposer() {
@@ -3578,13 +3623,14 @@ function bindComposer() {
         const dueDate = $('taskDueDate').value || null;
         const tags = parseTags($('taskTags').value);
         const notes = $('taskNotes').value;
+        const estimate = Number($('taskEstimate').value || 0);
         const submission = composerSubmission = { user: state.user, workspace: state.currentWorkspaceId };
         const controls = [...form.querySelectorAll('input, select, textarea, button')];
         const disabled = controls.map(control => control.disabled);
         form.setAttribute('aria-busy', 'true');
         controls.forEach(control => { control.disabled = true; });
         try {
-            const saved = await addTask(title, dueDate, priority, tags, notes);
+            const saved = await addTask(title, dueDate, priority, tags, notes, estimate);
             if (composerSubmission === submission && saved && state.user === submission.user && state.currentWorkspaceId === submission.workspace) form.reset();
         } catch (_) {
             if (composerSubmission === submission) toast('Save could not be confirmed. Your draft is kept; refresh before retrying.', 'error');
@@ -3601,7 +3647,7 @@ function bindComposer() {
 
 function bindActions() {
     window.addEventListener('beforeunload', e => {
-        if (hasComposerDraft() || [...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
+        if (hasComposerDraft() || effortDirty() || [...taskDrafts.values()].some(draft => draft.dirty)) { e.preventDefault(); e.returnValue = ''; }
     });
     document.body.addEventListener('click', (e) => {
         const el = e.target.closest('[data-action]');
@@ -3616,6 +3662,7 @@ function bindActions() {
             case 'switch-tab': switchTab(el.dataset.scope, el.dataset.tab, el); break;
             case 'logout': logout(); break;
             case 'open-task-search': openTaskSearch(); break;
+            case 'open-effort': openTaskEffort(el.dataset.id); break;
             case 'verify-now': e.preventDefault(); hideModal('profileModal'); showModal('verifyModal'); break;
             case 'refresh-mail': loadEmailDeliveries(); break;
             case 'resend-code': handleResendCode(e); break;
@@ -3729,6 +3776,7 @@ function bindActions() {
     bindViewSwitch();
     bindBoard();
     bindPlanner();
+    bindTaskEffort();
 }
 
 // ============ INIT ============
