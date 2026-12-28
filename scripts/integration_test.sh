@@ -19,7 +19,7 @@ cd "$ROOT"
 
 APP_PORT="${APP_PORT:-9200}"
 DB_PORT="${DB_PORT:-8020}"
-DB_IMAGE="${DB_IMAGE:-surrealdb/surrealdb:v3.2.4}"
+DB_IMAGE="${DB_IMAGE:-surrealdb/surrealdb:v3.3.5}"
 CONTAINER="taskmanager-it-$$"
 WORKDIR="$(mktemp -d)"
 APP_PID=""

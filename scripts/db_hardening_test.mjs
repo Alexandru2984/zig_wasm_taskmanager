@@ -43,7 +43,7 @@ async function query(body, user = 'testadmin', pass = password, database = false
 }
 function start(name, bootstrap) {
     run('docker', ['run', '-d', '--name', name, '--user', 'root', '-p', `127.0.0.1:${port}:8000`, '--mount', `type=bind,src=${temp}/data,dst=/data`,
-        ...(bootstrap ? ['-e', 'SURREAL_USER', '-e', 'SURREAL_PASS'] : []), 'surrealdb/surrealdb:v3.2.4', 'start', '--log', 'warn', 'rocksdb:/data/drill.db'], { env });
+        ...(bootstrap ? ['-e', 'SURREAL_USER', '-e', 'SURREAL_PASS'] : []), 'surrealdb/surrealdb:v3.3.5', 'start', '--log', 'warn', 'rocksdb:/data/drill.db'], { env });
     started.push(name);
 }
 try {

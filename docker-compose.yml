@@ -5,7 +5,7 @@
 
 services:
   surrealdb:
-    image: surrealdb/surrealdb:v3.2.4
+    image: surrealdb/surrealdb:v3.3.5
     container_name: surrealdb-taskmanager-v3
     restart: unless-stopped
     # Before the first start, give the image's unprivileged user the bind mount:
