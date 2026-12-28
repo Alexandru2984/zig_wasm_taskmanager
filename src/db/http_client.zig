@@ -116,13 +116,20 @@ pub fn executeQuery(allocator: std.mem.Allocator, sql: []const u8) ![]u8 {
     // A failed response can follow a committed write. Replaying arbitrary SQL
     // would duplicate creates or reverse toggles, so only the caller may retry
     // an operation whose idempotency it can establish.
-    const result = try client.fetch(.{
+    const result = client.fetch(.{
         .location = .{ .url = url },
         .method = .POST,
         .payload = sql,
         .extra_headers = headers[0..if (db_cfg.database_auth) @as(usize, 7) else 5],
         .response_writer = &response_writer.writer,
-    });
+    }) catch |err| {
+        // The pooled connection may be dead, for example after a database
+        // restart. Drop the pool so that the next query on this thread
+        // reconnects; this one is still not replayed.
+        client.deinit();
+        tl_client = null;
+        return err;
+    };
     if (result.status != .ok and result.status != .created and result.status != .accepted) {
         log.warn("Database request failed: HTTP {d}", .{@intFromEnum(result.status)});
         return HttpError.RequestFailed;
