@@ -25,7 +25,9 @@ COPY public ./public
 COPY scripts/stamp-assets.sh ./scripts/stamp-assets.sh
 # zap links facil.io as a shared library that lives only in the build cache,
 # so stage the binary together with libfacil.io.so for the runtime image.
-RUN zig build -j4 -Doptimize=ReleaseSafe \
+# Zig targets the build machine's CPU by default. The image, and the cached
+# layer in CI, must also run on other x86-64 machines.
+RUN zig build -j4 -Dcpu=baseline -Doptimize=ReleaseSafe \
     && mkdir -p /out/bin /out/lib \
     && cp zig-out/bin/taskmanager /out/bin/taskmanager \
     && cp "$(ldd zig-out/bin/taskmanager | awk '/libfacil.io.so =>/ {print $3}')" /out/lib/libfacil.io.so \
