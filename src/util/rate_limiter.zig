@@ -167,10 +167,25 @@ pub const RateLimiter = struct {
     }
 };
 
+/// Key for limits that must hold for a whole network. One IPv6 customer
+/// controls at least a /64, so counting single IPv6 addresses limits nobody.
+/// IPv4 addresses, mapped or not, count one by one. Text that is not an address
+/// is used as it is.
+pub fn networkKey(buf: *[23]u8, ip: []const u8) []const u8 {
+    const address = std.net.Ip6Address.parse(ip, 0) catch return ip;
+    const bytes = address.sa.addr;
+    if (std.mem.startsWith(u8, &bytes, &([_]u8{0} ** 10 ++ [_]u8{ 0xff, 0xff }))) {
+        return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}", .{ bytes[12], bytes[13], bytes[14], bytes[15] }) catch ip;
+    }
+    const hex = std.fmt.bytesToHex(bytes[0..8].*, .lower);
+    return std.fmt.bufPrint(buf, "{s}/64", .{hex}) catch ip;
+}
+
 // Global rate limiters for different endpoints
 pub var login_limiter: ?RateLimiter = null;
 pub var login_account_limiter: ?RateLimiter = null;
 pub var signup_limiter: ?RateLimiter = null;
+pub var signup_network_limiter: ?RateLimiter = null;
 pub var forgot_password_limiter: ?RateLimiter = null;
 pub var verify_limiter: ?RateLimiter = null;
 pub var reset_password_limiter: ?RateLimiter = null;
@@ -192,6 +207,9 @@ pub fn initAll(allocator: std.mem.Allocator) void {
 
     // Signup: 3 per minute (limit account creation abuse, not enumeration)
     signup_limiter = RateLimiter.init(allocator, .{ .max_requests = 3, .window_seconds = 60 });
+    // Signup per network: the answer for a taken address differs from the answer
+    // for a free one, so bound how many addresses one network can probe.
+    signup_network_limiter = RateLimiter.init(allocator, .{ .max_requests = 10, .window_seconds = 3600 });
 
     // Forgot password: 3 per minute
     forgot_password_limiter = RateLimiter.init(allocator, .{ .max_requests = 3, .window_seconds = 60 });
@@ -225,6 +243,7 @@ pub fn cleanupAll() void {
     if (login_limiter) |*l| l.cleanup();
     if (login_account_limiter) |*l| l.cleanup();
     if (signup_limiter) |*l| l.cleanup();
+    if (signup_network_limiter) |*l| l.cleanup();
     if (forgot_password_limiter) |*l| l.cleanup();
     if (verify_limiter) |*l| l.cleanup();
     if (reset_password_limiter) |*l| l.cleanup();
@@ -280,6 +299,7 @@ pub fn deinitAll() void {
     if (login_limiter) |*l| l.deinit();
     if (login_account_limiter) |*l| l.deinit();
     if (signup_limiter) |*l| l.deinit();
+    if (signup_network_limiter) |*l| l.deinit();
     if (forgot_password_limiter) |*l| l.deinit();
     if (verify_limiter) |*l| l.deinit();
     if (reset_password_limiter) |*l| l.deinit();
@@ -293,6 +313,7 @@ pub fn deinitAll() void {
     login_limiter = null;
     login_account_limiter = null;
     signup_limiter = null;
+    signup_network_limiter = null;
     forgot_password_limiter = null;
     verify_limiter = null;
     reset_password_limiter = null;
@@ -366,4 +387,30 @@ test "rate-limit cleanup frees multiple stack batches without allocations" {
     while (it.next()) |state| state.window_start -= 61;
     rl.cleanup();
     try std.testing.expectEqual(@as(u32, 0), rl.map.count());
+}
+
+test "network keys group an IPv6 /64 and keep IPv4 addresses apart" {
+    var a: [23]u8 = undefined;
+    var b: [23]u8 = undefined;
+    const same = networkKey(&a, "2001:db8:1:2::1");
+    try std.testing.expectEqualStrings("20010db800010002/64", same);
+    try std.testing.expectEqualStrings(same, networkKey(&b, "2001:DB8:1:2:ffff:1:2:3"));
+    try std.testing.expect(!std.mem.eql(u8, same, networkKey(&b, "2001:db8:1:3::1")));
+    try std.testing.expectEqualStrings("192.0.2.7", networkKey(&b, "192.0.2.7"));
+    try std.testing.expectEqualStrings("192.0.2.7", networkKey(&b, "::ffff:192.0.2.7"));
+    try std.testing.expectEqualStrings("unknown", networkKey(&b, "unknown"));
+}
+
+test "a network cannot probe more than ten signups an hour by changing address" {
+    initAll(std.testing.allocator);
+    defer deinitAll();
+    var key: [23]u8 = undefined;
+    for (0..10) |i| {
+        var ip: [32]u8 = undefined;
+        const address = try std.fmt.bufPrint(&ip, "2001:db8::{x}", .{i + 1});
+        try std.testing.expect(signup_network_limiter.?.isAllowed(networkKey(&key, address)));
+    }
+    try std.testing.expect(!signup_network_limiter.?.isAllowed(networkKey(&key, "2001:db8::ffff")));
+    try std.testing.expect(signup_network_limiter.?.isAllowed(networkKey(&key, "2001:db8:0:1::1")));
+    try std.testing.expect(signup_network_limiter.?.isAllowed(networkKey(&key, "192.0.2.1")));
 }
