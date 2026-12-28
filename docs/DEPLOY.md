@@ -96,6 +96,49 @@ may be refused. Trash counts and no purge is introduced. Reverting to a
 pre-quota binary removes enforcement and the usage API; publish matched assets
 and never restore a stale DB snapshot over newer writes as a routine rollback.
 
+## Pending release: schema 020 to 022
+
+The live release is `20261129-193a6a4` (schema 020). `main` adds calendar and
+deadline planning, estimates and tracked time (021), dependencies and milestones
+(022), the workspace redesign, email tokens in the URL fragment, an account
+export limit, a sign-out that is confirmed by the server, and a reconnect after a
+dropped database connection. The nginx template and the unit are already live.
+
+Both migrations only add optional fields. They were rehearsed on 2026-12-28 with
+synthetic data on SurrealDB 3.3.5: under 3 seconds, no change on a second run,
+and the live binary kept serving on schema 022. The new binary never becomes
+ready on schema 020, so migrate before the switch.
+
+1. Pick a commit on `main` whose CI is green and build it in a clean checkout.
+2. In a new root-only directory under `/var/backups/taskmanager`, run
+   `db_admin.mjs backup`, then prove the file with `db_admin.mjs restore-test`
+   on a disposable SurrealDB 3.3.5. Keep the runtime config, including
+   `MAIL_OUTBOX_KEY`, with it: queued mail cannot be read without that key.
+3. Stage the release as described below, with `REVISION.json` at schema `022`.
+4. Run the new binary once with `DB_MIGRATE_ONLY=1` and the administrative
+   config. `schema_migrations` must then list `021_task_effort` and
+   `022_task_relationships`.
+5. Start a canary on a spare loopback port with `MAIL_WORKER_ENABLED=0` and
+   `TASK_REMINDERS_ENABLED=0`. Check `/api/ready`, then stop it.
+6. Switch `current`, restart only `taskmanager`, and check `/api/ready`, sign-in,
+   one task read and the asset hashes. Requests fail for a few seconds.
+
+Email: the outbox format does not change. A job interrupted by the restart is
+claimed again when its 120-second lease ends, so a message can arrive twice. The
+new pages accept both link formats, so links already sent keep working.
+
+Rollback: point `current` back to `20261129-193a6a4` and restart. Do not restore
+the export over newer writes. The old release runs on schema 022 and keeps the new
+fields, with these limits:
+
+- It does not show or enforce dependencies, so it can complete a blocked task.
+- It does not carry milestones or estimates into the next recurring task.
+- Its pages ignore `#token=` and `#invite_token=`, so reset and invitation links
+  sent by the new release stop working. Ask for new ones.
+- It lacks the reconnect fix. Restart `taskmanager` after a database restart.
+
+After people start to use dependencies, prefer a forward fix to a rollback.
+
 ## Stage, migrate, promote
 
 For P6c, the [archive-aware recovery rules](WORKSPACE-ARCHIVE.md#schema-upgrade-and-rollback)
