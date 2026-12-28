@@ -147,21 +147,23 @@ if ss -H -ltn "sport = :$APP_PORT" | rg -q .; then
     echo "port $APP_PORT is already in use"
     exit 1
 fi
-( cd "$WORKDIR" && exec env -i PATH="$PATH" \
-    LD_LIBRARY_PATH="$FACIL_DIR" SURREAL_URL="http://127.0.0.1:$DB_PORT" \
-    SURREAL_NS=taskmanager_it SURREAL_DB=main SURREAL_USER=itapp SURREAL_PASS=integration-only-app \
-    SURREAL_AUTH_LEVEL=database DB_AUTO_MIGRATE=0 \
-    MAIL_OUTBOX_KEY="$MAIL_TEST_KEY" MAIL_WORKER_ENABLED="${MAIL_WORKER_ENABLED:-0}" \
-    METRICS_TOKEN=integration-only-metrics \
-    PORT="$APP_PORT" CORS_ORIGIN="http://127.0.0.1:$APP_PORT" \
-    APP_BASE_URL="http://127.0.0.1:$APP_PORT" COOKIE_INSECURE=1 LOG_LEVEL=info \
-    SERVER_THREADS=4 "$WORKDIR/build/bin/taskmanager" > "$WORKDIR/app.log" 2>&1 ) &
-APP_PID=$!
-
-for _ in $(seq 1 45); do
-    curl -fsS "http://127.0.0.1:$APP_PORT/api/health" >/dev/null 2>&1 && break
-    sleep 1
-done
+start_app() {
+    ( cd "$WORKDIR" && exec env -i PATH="$PATH" \
+        LD_LIBRARY_PATH="$FACIL_DIR" SURREAL_URL="http://127.0.0.1:$DB_PORT" \
+        SURREAL_NS=taskmanager_it SURREAL_DB=main SURREAL_USER=itapp SURREAL_PASS=integration-only-app \
+        SURREAL_AUTH_LEVEL=database DB_AUTO_MIGRATE=0 \
+        MAIL_OUTBOX_KEY="$MAIL_TEST_KEY" MAIL_WORKER_ENABLED="$1" \
+        METRICS_TOKEN=integration-only-metrics \
+        PORT="$APP_PORT" CORS_ORIGIN="http://127.0.0.1:$APP_PORT" \
+        APP_BASE_URL="http://127.0.0.1:$APP_PORT" COOKIE_INSECURE=1 LOG_LEVEL=info \
+        SERVER_THREADS=4 "$WORKDIR/build/bin/taskmanager" > "$WORKDIR/app.log" 2>&1 ) &
+    APP_PID=$!
+    for _ in $(seq 1 45); do
+        curl -fsS "http://127.0.0.1:$APP_PORT/api/health" >/dev/null 2>&1 && break
+        sleep 1
+    done
+}
+start_app "${MAIL_WORKER_ENABLED:-0}"
 curl -fsS "http://127.0.0.1:$APP_PORT/api/health" >/dev/null || { echo "application did not start"; exit 1; }
 
 # A clean boot must not have retried the schema. Catching this here is the
@@ -292,3 +294,20 @@ if [ "${RUN_OUTBOX:-0}" = 1 ]; then
         TEST_WORKDIR="$WORKDIR" TEST_APP_BINARY="$WORKDIR/build/bin/taskmanager" \
         TEST_LIBRARY_DIR="$FACIL_DIR" TEST_MAIL_KEY="$MAIL_TEST_KEY" node scripts/outbox_test.mjs
 fi
+
+say "Mail worker recovery after a database restart"
+kill "$APP_PID"; wait "$APP_PID" 2>/dev/null || true
+start_app 1
+sleep 5 # let the worker open its connection
+docker restart -t 10 "$CONTAINER" >/dev/null
+for _ in $(seq 1 60); do
+    curl -fsS "http://127.0.0.1:$DB_PORT/version" >/dev/null 2>&1 && break
+    sleep 1
+done
+sleep 6 # the worker polls every two seconds and may lose one query
+seen="$(wc -l < "$WORKDIR/app.log")"
+sleep 6
+if tail -n "+$((seen + 1))" "$WORKDIR/app.log" | grep 'Mail worker failed'; then
+    echo "the mail worker did not reconnect"; exit 1
+fi
+echo "the mail worker reconnected"
