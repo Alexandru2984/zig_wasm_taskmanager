@@ -96,9 +96,15 @@ may be refused. Trash counts and no purge is introduced. Reverting to a
 pre-quota binary removes enforcement and the usage API; publish matched assets
 and never restore a stale DB snapshot over newer writes as a routine rollback.
 
-## Current release: schema 022, 2026-12-28
+## Current release: schema 022, 2026-12-29
 
-`20261228-07e42a8` is live. It adds calendar and deadline planning, estimates and
+`20261229-13fac29` is live. It adds the limit of 10 signups per network and hour.
+It has the same schema, assets and configuration as `20261228-07e42a8`, so rollback
+is only a switch: point `current` back to `20261228-07e42a8` and restart.
+
+## Release of schema 022, 2026-12-28
+
+`20261228-07e42a8` adds calendar and deadline planning, estimates and
 tracked time (021), dependencies and milestones (022), the workspace redesign,
 email tokens in the URL fragment, an account export limit, a sign-out that is
 confirmed by the server, and a reconnect after a dropped database connection.
@@ -109,7 +115,8 @@ after, apart from the two new rows in `schema_migrations`. The exports, the
 runtime config and the migration log are in
 `/var/backups/taskmanager/20261228-release-022`.
 
-Rollback: point `current` back to `20261129-193a6a4` and restart. Do not restore
+Rollback to the release before it: point `current` to `20261129-193a6a4`, or to a
+rebuild of that commit, and restart. Do not restore
 the export over newer writes. The old release runs on schema 022 and keeps the new
 fields, with these limits:
 
