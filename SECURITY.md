@@ -32,7 +32,7 @@ Primary attacker capabilities:
 | Password reset | Random 256-bit token, stored hashed, 1-hour expiry; conditional consumption, password update and session revocation in one transaction |
 | Email verification | Authenticated verification, hashed 6-digit code, expiry, per-user attempt cap |
 | Account enumeration | Generic login/reset errors; signup still reveals an existing address. Timing equivalence is not established |
-| Rate limiting | Separate buckets for signup, login IP/account, forgot/reset, verification, resend, task writes, password changes, and workspace invites; the per-account login bucket counts only failed attempts |
+| Rate limiting | Separate buckets for signup (3 per minute per address, 10 per hour per network, IPv6 counted by /64), login IP/account, forgot/reset, verification, resend, task writes, password changes, and workspace invites; the per-account login bucket counts only failed attempts |
 | CSRF | Session-bound token hash; the submitted header is required for cookie-authenticated writes even when a Bearer header is also supplied; browser Origin and JSON content type checked |
 | Request bodies | 64 KiB JSON body cap, enforced at nginx as well as in the app |
 | Passwords | Rejected if they appear in a common-password list or are a single repeated character or a straight run, in addition to the length and composition rules |

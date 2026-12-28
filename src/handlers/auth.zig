@@ -18,6 +18,14 @@ pub fn handleSignup(r: zap.Request, req_alloc: std.mem.Allocator) !void {
             return;
         }
     }
+    if (rate_limiter.signup_network_limiter) |*limiter| {
+        var key: [23]u8 = undefined;
+        if (!limiter.isAllowed(rate_limiter.networkKey(&key, client_ip))) {
+            r.setHeader("Retry-After", "3600") catch {};
+            try http.jsonError(r, 429, "Too many signup attempts from this network. Please try again in an hour.");
+            return;
+        }
+    }
 
     // Parse request body
     const request = http.parseBody(req_alloc, r, models.SignupRequest) catch {
