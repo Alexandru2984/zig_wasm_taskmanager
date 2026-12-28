@@ -10,7 +10,7 @@ under `/opt/taskmanager/releases`, and a private runtime configuration at
 `/etc/taskmanager/runtime.env`. nginx serves the public directory in
 `/opt/taskmanager/current`; the app and SurrealDB listen on loopback.
 
-Requirements: Zig 0.15.2, SurrealDB 3.2.4, Node for admin/test tooling, Docker
+Requirements: Zig 0.15.2, SurrealDB 3.3.5, Node for admin/test tooling, Docker
 for the database, and an existing nginx/TLS/Cloudflare configuration. This
 guide is specific to the versioned `task.micutu.com` vhost.
 
