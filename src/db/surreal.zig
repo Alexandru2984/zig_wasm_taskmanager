@@ -2,6 +2,7 @@ const std = @import("std");
 const mail_payload = @import("../services/mail_payload.zig");
 const config = @import("../config/config.zig");
 const validation = @import("../util/validation.zig");
+const timezone = @import("../util/timezone.zig");
 const http_client = @import("http_client.zig");
 const models = @import("../domain/models.zig");
 const task_quota = @import("../util/task_quota.zig");
@@ -213,6 +214,7 @@ pub fn checkSchema(allocator: std.mem.Allocator) !void {
     if (!try migrationApplied(allocator, "020_task_templates")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "021_task_effort")) return error.SchemaMigrationRequired;
     if (!try migrationApplied(allocator, "022_task_relationships")) return error.SchemaMigrationRequired;
+    if (!try migrationApplied(allocator, "023_time_zones")) return error.SchemaMigrationRequired;
 }
 
 pub fn initSchema(allocator: std.mem.Allocator) !void {
@@ -520,6 +522,12 @@ pub fn initSchema(allocator: std.mem.Allocator) !void {
         \\DEFINE FIELD IF NOT EXISTS prerequisite_ids ON tasks TYPE option<array<record<tasks>>> DEFAULT [] ASSERT $value = NONE OR (array::len($value) <= 12 AND array::len(array::distinct($value)) = array::len($value));
     );
 
+    try runMigration(allocator, "023_time_zones",
+        // Existing accounts keep no zone, so their tasks go on repeating in UTC until they choose one.
+        \\DEFINE FIELD IF NOT EXISTS timezone ON users TYPE option<string> ASSERT $value = NONE OR string::len($value) <= 64;
+        \\DEFINE FIELD IF NOT EXISTS recurrence_anchor ON tasks TYPE option<string> ASSERT $value = NONE OR string::len($value) <= 80;
+    );
+
     std.debug.print("✅ SurrealDB schema initialized\n", .{});
 }
 
@@ -611,10 +619,31 @@ pub fn mailStats(allocator: std.mem.Allocator) ![]u8 {
     return query(allocator, "SELECT status, count() AS total, math::min(created_at) AS oldest FROM mail_outbox GROUP BY status;");
 }
 
-fn nextDueDate(allocator: std.mem.Allocator, due: []const u8, recurrence: []const u8) !?[]u8 {
-    const date = try validation.nextOccurrence(allocator, due, recurrence, std.time.timestamp()) orelse return null;
+const Repetition = struct { due: ?[]u8 = null, anchor: ?[]u8 = null };
+
+/// The next due date of a repeating task, in the time zone of the person who created it. In a
+/// shared workspace the date is then the same, whoever completes the task.
+fn nextRepetition(allocator: std.mem.Allocator, task: models.Task, due: []const u8, recurrence: []const u8) !Repetition {
+    if (due.len == 0 or std.mem.eql(u8, recurrence, "none")) return .{};
+    // The API stores whole minutes. A date in another form has never repeated.
+    const from = validation.dueDateToTimestamp(due) orelse return .{};
+
+    const raw = try getUserById(allocator, task.user_id);
+    defer allocator.free(raw);
+    const users = try std.json.parseFromSlice([]models.SurrealResponse(models.User), allocator, raw, .{ .ignore_unknown_fields = true });
+    defer users.deinit();
+    const name = if (users.value.len > 0 and users.value[0].result.len > 0) users.value[0].result[0].timezone else null;
+
+    var zone = if (name) |n| try timezone.Zone.load(allocator, n) else null;
+    defer if (zone) |*z| z.deinit();
+    const anchor = if (name) |n| if (task.recurrence_anchor) |text| validation.Anchor.parse(text, n) else null else null;
+    const next = validation.nextOccurrence(from, recurrence, std.time.timestamp(), zone, anchor) orelse return .{};
+
+    const date = try validation.timestampToDueDate(allocator, next.at);
     defer allocator.free(date);
-    return try normalizeDueDate(allocator, date);
+    const saved = if (next.anchor) |found| try found.format(allocator, name.?) else null;
+    errdefer if (saved) |text| allocator.free(text);
+    return .{ .due = try normalizeDueDate(allocator, date), .anchor = saved };
 }
 
 pub fn createUser(allocator: std.mem.Allocator, email: []const u8, password_hash: []const u8, name: []const u8, verification_token: []const u8, verification_expires: i64) ![]u8 {
@@ -655,10 +684,11 @@ pub fn getUserById(allocator: std.mem.Allocator, id: []const u8) ![]u8 {
     , .{ .record_id = rec(id) });
 }
 
-pub fn updateUserName(allocator: std.mem.Allocator, user_id: []const u8, name: []const u8) ![]u8 {
+/// A null zone keeps the stored one, an empty zone removes it.
+pub fn updateProfile(allocator: std.mem.Allocator, user_id: []const u8, name: []const u8, zone: ?[]const u8) ![]u8 {
     return queryWithVars(allocator,
-        \\UPDATE $record_id SET name = $name;
-    , .{ .record_id = rec(user_id), .name = name });
+        \\UPDATE $record_id SET name = $name, timezone = IF $zone = NONE { timezone } ELSE IF $zone = "" { NONE } ELSE { $zone };
+    , .{ .record_id = rec(user_id), .name = name, .zone = zone });
 }
 
 pub fn changePasswordAtomic(allocator: std.mem.Allocator, user_id: []const u8, expected_hash: []const u8, password_hash: []const u8) !NewSession {
@@ -1769,8 +1799,10 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
     const before = parsed.value[0].result[0];
     const due = patch.due_date orelse before.due_date;
     const recurrence = patch.recurrence orelse before.recurrence;
-    const next = if (due) |date| try nextDueDate(allocator, date, recurrence) else null;
-    defer if (next) |date| allocator.free(date);
+    const completes = if (patch.status) |st| std.mem.eql(u8, st, "done") else if (patch.toggle) !before.completed else patch.completed orelse false;
+    const next = if (completes and due != null) try nextRepetition(allocator, before, due.?, recurrence) else Repetition{};
+    defer if (next.due) |date| allocator.free(date);
+    defer if (next.anchor) |text| allocator.free(text);
 
     var sets = std.ArrayListUnmanaged(u8){};
     defer sets.deinit(allocator);
@@ -1830,7 +1862,7 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         \\    CREATE tasks SET user_id = $task.user_id, workspace_id = $task.workspace_id, title = $task.title,
         \\        priority = $task.priority, notes = $task.notes, tags = $task.tags, recurrence = $task.recurrence,
         \\        assignee_id = $task.assignee_id, parent_id = $task.parent_id, estimate_minutes = ($task.estimate_minutes ?? 0), tracked_minutes = 0,
-        \\        due_date = <datetime>$next_due, status = "todo", completed = false, milestone = ($task.milestone ?? false), prerequisite_ids = [];
+        \\        due_date = <datetime>$next_due, recurrence_anchor = $next_anchor, status = "todo", completed = false, milestone = ($task.milestone ?? false), prerequisite_ids = [];
         \\    UPDATE $record_id SET recurrence_spawned = true;
         \\}};
         \\LET $quota_growth_count = IF $spawn {{ 1 }} ELSE {{ 0 }};
@@ -1874,7 +1906,8 @@ pub fn updateTask(allocator: std.mem.Allocator, task_id: []const u8, actor_id: [
         .expected_updated = before.updated_at,
         .expected_version = patch.expected_version,
         .expected_completed = before.completed,
-        .next_due = next,
+        .next_due = next.due,
+        .next_anchor = next.anchor,
         .quota_tasks = limits.tasks,
         .quota_bytes = limits.text_bytes,
         .old_text_bytes = task_quota.textBytes(before.title, before.notes, before.tags),

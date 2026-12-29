@@ -6,6 +6,7 @@ const models = @import("../domain/models.zig");
 const auth = @import("../services/auth.zig");
 const validation = @import("../util/validation.zig");
 const http = @import("../util/http.zig");
+const timezone = @import("../util/timezone.zig");
 const rate_limiter = @import("../util/rate_limiter.zig");
 
 pub fn getProfile(r: zap.Request, req_alloc: std.mem.Allocator) !void {
@@ -34,6 +35,7 @@ pub fn getProfile(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         .email = user.email,
         .name = user.name,
         .email_verified = user.email_verified,
+        .timezone = user.timezone,
     };
 
     try http.jsonSuccess(r, response);
@@ -55,7 +57,18 @@ pub fn updateProfile(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         return;
     }
 
-    _ = db.updateUserName(req_alloc, user_id, request.name) catch {
+    var zone = request.timezone;
+    if (zone) |name| if (name.len > 0) {
+        zone = timezone.canonical(name);
+        var data = timezone.Zone.load(req_alloc, name) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            try http.jsonError(r, 400, "Unknown time zone. Use an IANA name such as Europe/Bucharest.");
+            return;
+        };
+        data.deinit();
+    };
+
+    _ = db.updateProfile(req_alloc, user_id, request.name, zone) catch {
         try http.jsonError(r, 500, "Failed to update profile");
         return;
     };
@@ -86,6 +99,7 @@ pub fn updateProfile(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         .email = user.email,
         .name = user.name,
         .email_verified = user.email_verified,
+        .timezone = user.timezone,
     };
 
     try http.jsonSuccess(r, response);

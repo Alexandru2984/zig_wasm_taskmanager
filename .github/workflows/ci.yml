@@ -105,6 +105,7 @@ jobs:
           RUN_SEARCH: '1'
           RUN_EFFORT: '1'
           RUN_RELATIONSHIPS: '1'
+          RUN_TIMEZONES: '1'
         run: ./scripts/integration_test.sh
 
   ui:
@@ -136,6 +137,7 @@ jobs:
 
       - name: Browser tests
         env:
+          RUN_TIMEZONES_UI: '1'
           RUN_TEMPLATES_UI: '1'
           RUN_MENTIONS_UI: '1'
           RUN_COMMENTS_UI: '1'

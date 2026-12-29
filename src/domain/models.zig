@@ -10,6 +10,8 @@ pub const User = struct {
     password_hash: []const u8,
     name: []const u8,
     avatar: ?[]const u8 = null,
+    /// IANA name. Repeating tasks of a user without one are calculated in UTC.
+    timezone: ?[]const u8 = null,
     email_verified: bool = false,
     verification_token: ?[]const u8 = null,
     verification_expires: ?i64 = null,
@@ -40,6 +42,7 @@ pub const Task = struct {
     updated_at: ?[]const u8 = null,
     status: []const u8 = "todo",
     recurrence: []const u8 = "none",
+    recurrence_anchor: ?[]const u8 = null,
     parent_id: ?[]const u8 = null,
     assignee_id: ?[]const u8 = null,
 };
@@ -76,10 +79,13 @@ pub const UserProfile = struct {
     email: []const u8,
     name: []const u8,
     email_verified: bool = false,
+    timezone: ?[]const u8 = null,
 };
 
 pub const UpdateProfileRequest = struct {
     name: []const u8,
+    /// Absent keeps the stored zone, an empty string removes it.
+    timezone: ?[]const u8 = null,
     // avatar: ?[]const u8 = null, // Not implemented in DB yet fully?
 };
 

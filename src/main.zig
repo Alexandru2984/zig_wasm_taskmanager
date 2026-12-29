@@ -27,6 +27,7 @@ const email = @import("services/email.zig");
 test {
     _ = @import("config/config.zig");
     _ = @import("util/validation.zig");
+    _ = @import("util/timezone.zig");
     _ = @import("util/rate_limiter.zig");
     _ = @import("util/auth_budget.zig");
     _ = @import("util/task_page.zig");

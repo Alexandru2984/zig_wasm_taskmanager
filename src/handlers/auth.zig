@@ -250,6 +250,7 @@ pub fn handleLogin(r: zap.Request, req_alloc: std.mem.Allocator) !void {
             .email = user.email,
             .name = user.name,
             .email_verified = user.email_verified,
+            .timezone = user.timezone,
         },
     };
 
@@ -282,6 +283,7 @@ pub fn handleMe(r: zap.Request, req_alloc: std.mem.Allocator) !void {
         .email = user.email,
         .name = user.name,
         .email_verified = user.email_verified,
+        .timezone = user.timezone,
     };
 
     try http.jsonSuccess(r, response);

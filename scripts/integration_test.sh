@@ -116,6 +116,21 @@ if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0
         });'
     apply_migrations
 fi
+if [ "${RUN_TIMEZONES:-0}" = 1 ] || [ "${RUN_TIMEZONES_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    # The schema of the previous release, with a task that repeats.
+    curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
+        -H 'Accept: application/json' --data-binary '
+        REMOVE FIELD timezone ON users;
+        REMOVE FIELD recurrence_anchor ON tasks;
+        DELETE schema_migrations WHERE version = "023_time_zones";
+        CREATE users:timezone_legacy SET name = "Legacy time zone fixture", email = "legacy-timezone@example.invalid", password_hash = "reset-required", email_verified = true;
+        CREATE tasks:timezone_legacy SET user_id = users:timezone_legacy, title = "Existing repeating task", notes = "Preserved notes", recurrence = "daily", due_date = time::floor(time::now(), 1m) + 1h;' \
+        "http://127.0.0.1:$DB_PORT/sql" | node -e '
+        let s=""; process.stdin.on("data", x => s+=x); process.stdin.on("end", () => {
+            if (JSON.parse(s).some(r => r.status !== "OK")) process.exit(1);
+        });'
+    apply_migrations
+fi
 if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
     # Simulate the previous schema before applying the relationship migration.
     curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
@@ -281,6 +296,11 @@ if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || 
     say "Task dependencies and milestones"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
         RUN_RELATIONSHIPS_UI="${RUN_RELATIONSHIPS_UI:-${RUN_UI:-0}}" node scripts/relationships_test.mjs
+fi
+if [ "${RUN_TIMEZONES:-0}" = 1 ] || [ "${RUN_TIMEZONES_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    say "Repeating tasks and time zones"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
+        RUN_TIMEZONES_UI="${RUN_TIMEZONES_UI:-${RUN_UI:-0}}" node scripts/timezone_test.mjs
 fi
 if [ "${RUN_QUOTAS:-0}" = 1 ]; then
     say "Transactional task quotas, usage and synthetic mixed load"

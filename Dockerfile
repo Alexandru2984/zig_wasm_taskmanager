@@ -41,8 +41,9 @@ LABEL org.opencontainers.image.revision=$VCS_REF \
     io.taskmanager.schema="020"
 
 # ca-certificates + curl: the app shells out to /usr/bin/curl to send email.
+# tzdata: repeating tasks follow the time zone of their creator.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 app \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /app --shell /usr/sbin/nologin app
