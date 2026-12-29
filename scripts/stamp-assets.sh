@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
 # Stamp a content hash onto the asset URLs in public/*.html.
 #
-# Why this exists: the origin sends `Cache-Control: no-cache` for JS, CSS and
-# WASM, because the filenames carry no content hash and a long max-age would
-# pin a stale app.js after a deploy. Cloudflare honours that at the edge
-# (cf-cache-status: REVALIDATED) but rewrites what the *browser* is told to
-# `max-age=14400` — so a returning visitor can run four-hour-old JavaScript
-# against a freshly deployed API.
+# Why this exists: the file names carry no content hash, so a long max-age on
+# the plain name would pin a stale app.js after a deploy. nginx therefore sends
+# `no-cache` for the plain name and `immutable` for a name with a stamp
+# (ops/nginx/task.micutu.com).
 #
 # Changing the URL sidesteps browser caching entirely: a deploy that changes
 # app.js changes its query string, and the browser fetches it as a new
@@ -15,7 +13,7 @@
 #
 # Idempotent: an existing ?v= stamp is replaced, not appended to.
 #
-# Run after `zig build` and before restarting the service.
+# Run after every change of an asset; CI fails when a stamp is out of date.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

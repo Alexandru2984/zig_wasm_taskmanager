@@ -5,6 +5,13 @@
 # Upstream is the taskmanager systemd unit on 127.0.0.1:9000.
 # Static assets are served from disk by nginx; only /api/ reaches the Zig app.
 
+# scripts/stamp-assets.sh puts a content hash in ?v=, and CI checks that it is current. Only such a URL
+# may stay in the browser cache; everything else is revalidated.
+map $arg_v $task_asset_cache {
+    default             "no-cache";
+    "~^[0-9a-f]{8}$"    "public, max-age=31536000, immutable";
+}
+
 server {
     include snippets/block-dotfiles.conf;
     server_name task.micutu.com;
@@ -116,13 +123,12 @@ server {
         add_header Cache-Control "no-cache" always;
     }
 
-    # No content hashing in asset filenames yet, so a long max-age would pin
-    # a stale app.js after a deploy. no-cache still allows a conditional
-    # request and a 304 with an empty body — nearly the same saving, with none
-    # of the staleness.
+    # No `always`: an error must not be cached. The edge still revalidates, so a request made while a
+    # release changes cannot leave the wrong file there.
     location ~* \.(?:js|css|wasm|webmanifest)$ {
         include snippets/task-security.conf;
-        add_header Cache-Control "no-cache" always;
+        add_header Cache-Control $task_asset_cache;
+        add_header Cloudflare-CDN-Cache-Control "no-cache";
         try_files $uri @app;
     }
 
