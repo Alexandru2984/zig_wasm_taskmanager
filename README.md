@@ -334,4 +334,4 @@ More: [docs/DEPLOY.md](docs/DEPLOY.md)
 
 ## License
 
-MIT
+[MIT](LICENSE). The Manrope font keeps its own license, in `public/fonts/OFL-Manrope.txt`.
