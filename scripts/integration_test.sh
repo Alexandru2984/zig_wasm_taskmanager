@@ -116,6 +116,11 @@ if [ "${RUN_EFFORT:-0}" = 1 ] || [ "${RUN_EFFORT_UI:-0}" = 1 ] || [ "${RUN_UI:-0
         });'
     apply_migrations
 fi
+if [ "${RUN_TIMEZONES:-0}" = 1 ] || [ "${RUN_TIMEZONES_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    # The schema of the previous release, with a task that repeats.
+    TEST_DB_URL="http://127.0.0.1:$DB_PORT" node scripts/timezone_test.mjs --previous-schema
+    apply_migrations
+fi
 if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
     # Simulate the previous schema before applying the relationship migration.
     curl -fsS -u itroot:itpass -H 'surreal-ns: taskmanager_it' -H 'surreal-db: main' \
@@ -281,6 +286,11 @@ if [ "${RUN_RELATIONSHIPS:-0}" = 1 ] || [ "${RUN_RELATIONSHIPS_UI:-0}" = 1 ] || 
     say "Task dependencies and milestones"
     BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
         RUN_RELATIONSHIPS_UI="${RUN_RELATIONSHIPS_UI:-${RUN_UI:-0}}" node scripts/relationships_test.mjs
+fi
+if [ "${RUN_TIMEZONES:-0}" = 1 ] || [ "${RUN_TIMEZONES_UI:-0}" = 1 ] || [ "${RUN_UI:-0}" = 1 ]; then
+    say "Repeating tasks and time zones"
+    BASE_URL="http://127.0.0.1:$APP_PORT" TEST_DB_URL="http://127.0.0.1:$DB_PORT" \
+        RUN_TIMEZONES_UI="${RUN_TIMEZONES_UI:-${RUN_UI:-0}}" node scripts/timezone_test.mjs
 fi
 if [ "${RUN_QUOTAS:-0}" = 1 ]; then
     say "Transactional task quotas, usage and synthetic mixed load"

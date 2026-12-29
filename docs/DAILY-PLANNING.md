@@ -26,7 +26,7 @@ The composer and inline editor both offer:
 Presets only change the form; they do not save until Add/Save is submitted.
 Dates use calendar arithmetic in the device timezone, then the existing UTC
 API conversion. They do not add a fixed 24-hour interval across DST changes.
-There is no new account timezone preference or recurrence policy in this batch.
+The account time zone and the recurrence rules came later: see [TIME-ZONES.md](TIME-ZONES.md).
 
 The controls wrap on narrow screens, retain keyboard/native input access and
 have 44px minimum touch heights. Composer labels are at least 14px.

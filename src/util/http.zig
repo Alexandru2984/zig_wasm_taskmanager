@@ -331,6 +331,7 @@ pub fn mutationError(r: zap.Request, err: anyerror, fallback: []const u8) !void 
         error.WorkspaceQuotaExceeded => try jsonError(r, 422, "Owned workspace quota reached. Use an existing workspace or contact the operator."),
         error.CommentQuotaExceeded => try jsonError(r, 422, "Discussion limit reached: 100 retained comments per task and 5,000 per workspace. Removed comments still count."),
         error.ParentDeleted => try jsonError(r, 409, "Restore the parent task first, then retry this subtask."),
+        error.TimeZoneUnavailable => try jsonError(r, 503, "The server cannot read the time zone of this repeating task. Nothing was changed. Please try again later."),
         error.StaleTask => try jsonError(r, 412, "This task changed since you loaded it. Review the latest version before saving."),
         else => try jsonError(r, 500, fallback),
     }

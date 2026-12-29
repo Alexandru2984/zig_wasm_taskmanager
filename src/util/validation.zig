@@ -1,6 +1,7 @@
 // Input Validation Module
 // SECURITY: Validates and sanitizes all user input to prevent injection attacks
 const std = @import("std");
+const timezone = @import("timezone.zig");
 
 /// Validate email format (basic validation)
 pub fn validateEmail(email: []const u8) bool {
@@ -297,18 +298,7 @@ pub fn validateDueDate(value: []const u8) bool {
     return true;
 }
 
-/// Days since the Unix epoch for a civil date. Howard Hinnant's days_from_civil,
-/// which is exact for any proleptic Gregorian date and needs no leap-year
-/// special cases at the call site.
-fn daysFromCivil(y: i64, m: i64, d: i64) i64 {
-    const y_adj = y - @as(i64, if (m <= 2) 1 else 0);
-    const era = @divFloor(if (y_adj >= 0) y_adj else y_adj - 399, 400);
-    const yoe = y_adj - era * 400;
-    const mp = @mod(m + 9, 12);
-    const doy = @divTrunc(153 * mp + 2, 5) + d - 1;
-    const doe = yoe * 365 + @divTrunc(yoe, 4) - @divTrunc(yoe, 100) + doy;
-    return era * 146097 + doe - 719468;
-}
+const daysFromCivil = timezone.daysFromCivil;
 
 /// Unix timestamp for a due date already accepted by validateDueDate.
 /// The value is treated as UTC, matching how it is stored.
@@ -361,50 +351,91 @@ fn daysInMonth(y: i64, m: i64) i64 {
     return if (leap) 29 else 28;
 }
 
-/// Add whole months, clamping the day to the length of the target month.
-///
-/// 31 January plus one month is 28 or 29 February, not 2 or 3 March. Adding
-/// 30 days instead would make a monthly task drift earlier every year.
-pub fn addMonthClamped(allocator: std.mem.Allocator, ts: i64, months: i64) ![]u8 {
-    const days = @divFloor(ts, 86400);
-    const secs = @mod(ts, 86400);
-    const c = civilFromDays(days);
+/// The clock time and the day of the month that a repeating task aims for. A month without that
+/// day, or a night in which the clocks skip that time, moves one occurrence. Without this note
+/// the later ones would follow it: 31 January, 28 February, 28 March.
+pub const Anchor = struct {
+    day: i64,
+    time: i64,
 
-    const total = (c.y * 12 + (c.m - 1)) + months;
-    const y = @divFloor(total, 12);
-    const m = @mod(total, 12) + 1;
-    const d = @min(c.d, daysInMonth(y, m));
+    /// "31T03:30 Europe/Bucharest". The zone is part of it, because the time means nothing
+    /// after the owner chooses another one.
+    pub fn format(self: Anchor, allocator: std.mem.Allocator, zone: []const u8) ![]u8 {
+        return std.fmt.allocPrint(allocator, "{d:0>2}T{d:0>2}:{d:0>2} {s}", .{
+            @as(u32, @intCast(self.day)),
+            @as(u32, @intCast(@divTrunc(self.time, 3600))),
+            @as(u32, @intCast(@divTrunc(@mod(self.time, 3600), 60))),
+            zone,
+        });
+    }
 
-    return std.fmt.allocPrint(allocator, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}", .{
-        @as(u32, @intCast(y)),
-        @as(u32, @intCast(m)),
-        @as(u32, @intCast(d)),
-        @as(u32, @intCast(@divTrunc(secs, 3600))),
-        @as(u32, @intCast(@divTrunc(@mod(secs, 3600), 60))),
-    });
-}
+    pub fn parse(text: []const u8, zone: []const u8) ?Anchor {
+        if (text.len < 10 or text[2] != 'T' or text[5] != ':' or text[8] != ' ') return null;
+        if (!std.mem.eql(u8, text[9..], zone)) return null;
+        const day = std.fmt.parseInt(u8, text[0..2], 10) catch return null;
+        const hour = std.fmt.parseInt(u8, text[3..5], 10) catch return null;
+        const minute = std.fmt.parseInt(u8, text[6..8], 10) catch return null;
+        if (day < 1 or day > 31 or hour > 23 or minute > 59) return null;
+        return .{ .day = day, .time = @as(i64, hour) * 3600 + @as(i64, minute) * 60 };
+    }
+};
+
+pub const Occurrence = struct {
+    at: i64,
+    /// Set when this occurrence is not at the time or on the day that the task aims for.
+    anchor: ?Anchor = null,
+};
 
 /// The first occurrence after `now` of a task that repeats from `due`, or null
 /// when it does not repeat. Missed occurrences are skipped, not caught up.
 ///
-/// The arithmetic is in UTC, because the server knows no time zone of the user:
-/// a daily task at 09:00 in Bucharest moves by an hour when the clocks change.
-pub fn nextOccurrence(allocator: std.mem.Allocator, due: []const u8, recurrence: []const u8, now: i64) !?[]u8 {
-    const ts = dueDateToTimestamp(due) orelse return null;
-    if (std.mem.eql(u8, recurrence, "daily") or std.mem.eql(u8, recurrence, "weekly")) {
-        const step: i64 = if (std.mem.eql(u8, recurrence, "daily")) 86400 else 7 * 86400;
-        const count = @max(1, @divFloor(now - ts, step) + 1);
-        return try timestampToDueDate(allocator, ts + count * step);
-    }
-    if (!std.mem.eql(u8, recurrence, "monthly")) return null;
+/// With a zone, the task keeps its clock time there when the clocks change. Without one the
+/// arithmetic is in UTC, because the server does not guess: a daily task at 09:00 in Bucharest
+/// then moves by an hour twice a year.
+pub fn nextOccurrence(due: i64, recurrence: []const u8, now: i64, zone: ?timezone.Zone, anchor: ?Anchor) ?Occurrence {
+    const monthly = std.mem.eql(u8, recurrence, "monthly");
+    const step: i64 = if (std.mem.eql(u8, recurrence, "daily")) 1 else if (std.mem.eql(u8, recurrence, "weekly")) 7 else 0;
+    if (!monthly and step == 0) return null;
 
-    const today = civilFromDays(@divFloor(now, 86400));
-    const start = civilFromDays(@divFloor(ts, 86400));
-    const months = @max(1, (today.y - start.y) * 12 + today.m - start.m);
-    const candidate = try addMonthClamped(allocator, ts, months);
-    if ((dueDateToTimestamp(candidate) orelse return error.InvalidDueDate) > now) return candidate;
-    allocator.free(candidate);
-    return try addMonthClamped(allocator, ts, months + 1);
+    const local = if (zone) |z| z.toLocal(due) else due;
+    const today = @divFloor(if (zone) |z| z.toLocal(now) else now, 86400);
+    var first_day = @divFloor(local, 86400);
+    var aim = Anchor{ .day = civilFromDays(first_day).d, .time = @mod(local, 86400) };
+    if (zone) |z| if (anchor) |saved| {
+        // It counts only while it still leads to this due date: someone may have changed the
+        // date since. A skipped time near midnight can end on the next day.
+        for ([_]i64{ first_day, first_day - 1 }) |day| {
+            const c = civilFromDays(day);
+            if (monthly and c.d != @min(saved.day, daysInMonth(c.y, c.m))) continue;
+            if (z.toUtc(day * 86400 + saved.time) != due) continue;
+            first_day = day;
+            aim = saved;
+            break;
+        }
+    };
+
+    const start = civilFromDays(first_day);
+    const elapsed = if (monthly) blk: {
+        const c = civilFromDays(today);
+        break :blk (c.y - start.y) * 12 + c.m - start.m;
+    } else @divFloor(today - first_day, step);
+    // One repetition of margin, for an occurrence that moved past midnight.
+    var count = @max(1, elapsed - 1);
+    while (true) : (count += 1) {
+        const day = if (monthly) blk: {
+            const months = start.y * 12 + start.m - 1 + count;
+            const y = @divFloor(months, 12);
+            const m = @mod(months, 12) + 1;
+            break :blk daysFromCivil(y, m, @min(aim.day, daysInMonth(y, m)));
+        } else first_day + count * step;
+        const wanted = day * 86400 + aim.time;
+        const at = if (zone) |z| z.toUtc(wanted) else wanted;
+        if (at <= now or at <= due) continue;
+        const z = zone orelse return .{ .at = at };
+        const wanted_day = civilFromDays(day).d;
+        const kept = z.toLocal(at) == wanted and (!monthly or wanted_day == aim.day);
+        return .{ .at = at, .anchor = if (kept) null else .{ .day = if (monthly) aim.day else wanted_day, .time = aim.time } };
+    }
 }
 
 /// The database asserts due_date >= created_at, so a past date is refused at
@@ -427,33 +458,6 @@ test "timestampToDueDate round-trips" {
         defer a.free(back);
         try std.testing.expectEqualStrings(iso, back);
     }
-}
-
-test "addMonthClamped clamps instead of overflowing" {
-    const a = std.testing.allocator;
-
-    // 31 January + 1 month is the end of February, not the 2nd or 3rd of March.
-    const jan31 = dueDateToTimestamp("2026-01-31T09:00").?;
-    const feb = try addMonthClamped(a, jan31, 1);
-    defer a.free(feb);
-    try std.testing.expectEqualStrings("2026-02-28T09:00", feb);
-
-    // And a leap year gets the 29th.
-    const jan31_leap = dueDateToTimestamp("2028-01-31T09:00").?;
-    const feb_leap = try addMonthClamped(a, jan31_leap, 1);
-    defer a.free(feb_leap);
-    try std.testing.expectEqualStrings("2028-02-29T09:00", feb_leap);
-
-    // Ordinary months are untouched, and December rolls the year over.
-    const mid = dueDateToTimestamp("2026-03-15T08:30").?;
-    const apr = try addMonthClamped(a, mid, 1);
-    defer a.free(apr);
-    try std.testing.expectEqualStrings("2026-04-15T08:30", apr);
-
-    const dec = dueDateToTimestamp("2026-12-10T12:00").?;
-    const jan = try addMonthClamped(a, dec, 1);
-    defer a.free(jan);
-    try std.testing.expectEqualStrings("2027-01-10T12:00", jan);
 }
 
 test "dueDateToTimestamp matches known epochs" {
@@ -609,8 +613,11 @@ test "role and priority validators are allow-lists" {
     try std.testing.expect(!validateWorkspaceInviteRole("owner"));
 }
 
+fn seconds(date: []const u8) i64 {
+    return dueDateToTimestamp(date).?;
+}
+
 test "nextOccurrence is the first repetition after now" {
-    const a = std.testing.allocator;
     const Case = struct { due: []const u8, repeat: []const u8, now: []const u8, want: ?[]const u8 };
     for ([_]Case{
         .{ .due = "2026-03-10T09:00", .repeat = "none", .now = "2026-03-10T10:00", .want = null },
@@ -620,33 +627,95 @@ test "nextOccurrence is the first repetition after now" {
         .{ .due = "2026-03-10T09:00", .repeat = "daily", .now = "2026-03-11T09:00", .want = "2026-03-12T09:00" },
         .{ .due = "2026-03-10T09:00", .repeat = "weekly", .now = "2026-04-02T08:00", .want = "2026-04-07T09:00" },
         .{ .due = "2026-01-31T09:00", .repeat = "monthly", .now = "2026-01-31T10:00", .want = "2026-02-28T09:00" },
+        .{ .due = "2028-01-31T09:00", .repeat = "monthly", .now = "2028-01-31T10:00", .want = "2028-02-29T09:00" },
         .{ .due = "2026-01-31T09:00", .repeat = "monthly", .now = "2026-02-28T09:00", .want = "2026-03-31T09:00" },
         .{ .due = "2026-12-10T12:00", .repeat = "monthly", .now = "2028-02-20T00:00", .want = "2028-03-10T12:00" },
     }) |case| {
-        const got = try nextOccurrence(a, case.due, case.repeat, dueDateToTimestamp(case.now).?);
-        defer if (got) |date| a.free(date);
-        if (case.want) |want| try std.testing.expectEqualStrings(want, got.?) else try std.testing.expect(got == null);
+        const got = nextOccurrence(seconds(case.due), case.repeat, seconds(case.now), null, null);
+        if (case.want) |want| {
+            try std.testing.expectEqual(seconds(want), got.?.at);
+            try std.testing.expect(got.?.anchor == null);
+        } else try std.testing.expect(got == null);
+    }
+}
+
+test "a task keeps its clock time and day in the zone of its owner" {
+    const a = std.testing.allocator;
+    // Each date is the due date that follows the one before it, in UTC.
+    const Case = struct { zone: []const u8, repeat: []const u8, dates: []const []const u8 };
+    for ([_]Case{
+        // 09:00 in Bucharest, across both changes of 2026.
+        .{ .zone = "Europe/Bucharest", .repeat = "daily", .dates = &.{ "2026-03-28T07:00", "2026-03-29T06:00", "2026-03-30T06:00" } },
+        .{ .zone = "Europe/Bucharest", .repeat = "daily", .dates = &.{ "2026-10-24T06:00", "2026-10-25T07:00", "2026-10-26T07:00" } },
+        .{ .zone = "Europe/Bucharest", .repeat = "weekly", .dates = &.{ "2026-03-23T07:00", "2026-03-30T06:00" } },
+        // 03:30 does not exist on 29 March: 04:30 on that day, 03:30 again on the next.
+        .{ .zone = "Europe/Bucharest", .repeat = "daily", .dates = &.{ "2026-03-28T01:30", "2026-03-29T01:30", "2026-03-30T00:30", "2026-03-31T00:30" } },
+        // 03:30 happens twice on 25 October: only the first one counts.
+        .{ .zone = "Europe/Bucharest", .repeat = "daily", .dates = &.{ "2026-10-24T00:30", "2026-10-25T00:30", "2026-10-26T01:30" } },
+        // 01:00 on the 1st in Bucharest is still the day before in UTC.
+        .{ .zone = "Europe/Bucharest", .repeat = "monthly", .dates = &.{ "2026-01-31T23:00", "2026-02-28T23:00", "2026-03-31T22:00" } },
+        // The 31st stays the 31st after the short months, also in a leap year.
+        .{ .zone = "America/New_York", .repeat = "monthly", .dates = &.{ "2027-12-31T14:00", "2028-01-31T14:00", "2028-02-29T14:00", "2028-03-31T13:00", "2028-04-30T13:00", "2028-05-31T13:00" } },
+        // Cairo skips the hour after midnight.
+        .{ .zone = "Africa/Cairo", .repeat = "daily", .dates = &.{ "2026-04-22T22:30", "2026-04-23T22:30", "2026-04-24T21:30" } },
+        .{ .zone = "Asia/Kolkata", .repeat = "daily", .dates = &.{ "2026-03-28T03:30", "2026-03-29T03:30" } },
+    }) |case| {
+        var zone = try timezone.Zone.load(a, case.zone);
+        defer zone.deinit();
+        var anchor: ?Anchor = null;
+        for (case.dates[0 .. case.dates.len - 1], case.dates[1..]) |due, want| {
+            const got = nextOccurrence(seconds(due), case.repeat, seconds(due), zone, anchor).?;
+            try std.testing.expectEqual(seconds(want), got.at);
+            anchor = null;
+            if (got.anchor) |next| {
+                const text = try next.format(a, case.zone);
+                defer a.free(text);
+                try std.testing.expect(Anchor.parse(text, "Europe/Paris") == null);
+                anchor = Anchor.parse(text, case.zone).?;
+            }
+        }
+    }
+}
+
+test "an anchor is ignored after someone moves the task" {
+    var zone = try timezone.Zone.load(std.testing.allocator, "Europe/Bucharest");
+    defer zone.deinit();
+    const anchor = Anchor{ .day = 31, .time = 9 * 3600 };
+    const next = struct {
+        fn of(z: timezone.Zone, due: []const u8, saved: Anchor) i64 {
+            return nextOccurrence(seconds(due), "monthly", seconds(due), z, saved).?.at;
+        }
+    }.of;
+    try std.testing.expectEqual(seconds("2026-03-31T06:00"), next(zone, "2026-02-28T07:00", anchor));
+    try std.testing.expectEqual(seconds("2026-03-28T08:00"), next(zone, "2026-02-28T08:00", anchor));
+    try std.testing.expectEqual(seconds("2026-03-20T07:00"), next(zone, "2026-02-20T07:00", anchor));
+    for ([_][]const u8{ "", "31T09:00", "31T09:00 ", "00T09:00 UTC", "32T09:00 UTC", "31T24:00 UTC", "31T09:60 UTC", "31 09:00 UTC" }) |text| {
+        try std.testing.expect(Anchor.parse(text, "UTC") == null);
     }
 }
 
 test "nextOccurrence never repeats in the past or skips a repetition" {
-    const a = std.testing.allocator;
     var prng = std.Random.DefaultPrng.init(20261229);
     const random = prng.random();
-    for (0..5_000) |_| {
-        // Whole minutes, as the API stores them, across the years 2020 to 2035.
-        const ts = @divFloor(random.intRangeAtMost(i64, 1_577_836_800, 2_050_000_000), 60) * 60;
-        const now = ts + random.intRangeAtMost(i64, -40 * 86400, 400 * 86400);
-        const due = try timestampToDueDate(a, ts);
-        defer a.free(due);
-        for ([_][]const u8{ "daily", "weekly", "monthly" }, [_]i64{ 1, 7, 31 }) |repeat, longest| {
-            const date = (try nextOccurrence(a, due, repeat, now)).?;
-            defer a.free(date);
-            const next = dueDateToTimestamp(date).?;
-            try std.testing.expect(next > now and next > ts);
-            try std.testing.expect(next - @max(now, ts) <= longest * 86400);
-            try std.testing.expectEqual(@mod(ts, 86400), @mod(next, 86400));
-            if (!std.mem.eql(u8, repeat, "monthly")) try std.testing.expectEqual(0, @mod(next - ts, longest * 86400));
+    for ([_]?[]const u8{ null, "UTC", "Europe/Bucharest", "America/New_York", "Australia/Lord_Howe", "Africa/Cairo", "America/Nuuk" }) |name| {
+        var zone = if (name) |n| try timezone.Zone.load(std.testing.allocator, n) else null;
+        defer if (zone) |*z| z.deinit();
+        for (0..3_000) |_| {
+            // Whole minutes, as the API stores them, across the years 2020 to 2045.
+            const due = @divFloor(random.intRangeAtMost(i64, 1_577_836_800, 2_366_841_600), 60) * 60;
+            const now = due + random.intRangeAtMost(i64, -40 * 86400, 400 * 86400);
+            for ([_][]const u8{ "daily", "weekly", "monthly" }, [_]i64{ 1, 7, 31 }) |repeat, longest| {
+                const found = nextOccurrence(due, repeat, now, zone, null).?;
+                try std.testing.expect(found.at > now and found.at > due);
+                // The clocks can add an hour to a repetition, or two next to a skipped time.
+                const slack: i64 = if (zone == null) 0 else 7200;
+                try std.testing.expect(found.at - @max(now, due) <= longest * 86400 + slack);
+                const utc = nextOccurrence(due, repeat, now, null, null).?.at;
+                if (name == null or std.mem.eql(u8, name.?, "UTC")) try std.testing.expectEqual(utc, found.at);
+                if (zone) |z| {
+                    if (found.anchor == null) try std.testing.expectEqual(@mod(z.toLocal(due), 86400), @mod(z.toLocal(found.at), 86400));
+                } else try std.testing.expectEqual(@mod(due, 86400), @mod(found.at, 86400));
+            }
         }
     }
 }

@@ -348,6 +348,7 @@ function showLoggedIn(user) {
     $('profileEmail').textContent = user.email;
     $('profileAvatar').textContent = initial;
     $('profileNameInput').value = user.name;
+    fillTimezones(user.timezone);
     const subtitle = $('heroSubtitle');
     subtitle.textContent = `Welcome back, ${user.name || 'there'}. Make room for your next step.`;
     // Keep the complete greeting available when a long name is clipped.
@@ -606,6 +607,23 @@ async function handleResendCode(e) {
 
 // ---- Profile ----
 
+// The zone of this device is only offered. Choosing it changes when tasks repeat, so it is
+// never saved without the user.
+function fillTimezones(current) {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const all = Intl.supportedValuesOf?.('timeZone') || [];
+    const option = (value, text) => {
+        const element = document.createElement('option');
+        element.value = value;
+        element.textContent = text;
+        return element;
+    };
+    const zones = [...new Set([current, device, 'UTC', ...all])].filter(Boolean);
+    $('profileTimezone').replaceChildren(option('', 'Not set (UTC)'),
+        ...zones.map(zone => option(zone, zone === device ? `${zone} (this device)` : zone)));
+    $('profileTimezone').value = current || '';
+}
+
 async function handleUpdateProfile(e) {
     e.preventDefault();
     const btn = formButton(e.target);
@@ -614,7 +632,7 @@ async function handleUpdateProfile(e) {
 
     const { ok, data } = await api('/api/profile', {
         method: 'PUT',
-        body: { name: $('profileNameInput').value },
+        body: { name: $('profileNameInput').value, timezone: $('profileTimezone').value },
     });
     setButtonLoading(btn, false);
 
