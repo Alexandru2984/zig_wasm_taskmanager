@@ -1,11 +1,22 @@
 #!/bin/bash
 # Smoke Test Script for Zig Task Manager
-# Run after any changes to verify basic functionality
-# Usage: ./scripts/smoke_test.sh [BASE_URL]
+# It creates accounts, workspaces and tasks, so the target must be named and
+# must be a local test instance. scripts/integration_test.sh starts one.
+# Usage: ./scripts/smoke_test.sh http://127.0.0.1:PORT
+# A deliberate check of the live service also needs SMOKE_PRODUCTION=1.
 
 set -u
 
-BASE_URL="${1:-http://127.0.0.1:9000}"
+BASE_URL="${1:-}"
+if [[ ! "$BASE_URL" =~ ^https?://[^/]+$ ]]; then
+    echo "Usage: $0 http://127.0.0.1:PORT (an isolated test instance)" >&2
+    exit 2
+fi
+# 9000 is the live service on the production host.
+if [[ "${SMOKE_PRODUCTION:-0}" != 1 && ( ! "$BASE_URL" =~ ^http://(127\.0\.0\.1|localhost):[0-9]+$ || "$BASE_URL" == *:9000 ) ]]; then
+    echo "Refusing $BASE_URL: it is not an isolated test instance. Set SMOKE_PRODUCTION=1 to write to it anyway." >&2
+    exit 2
+fi
 PASS=0
 FAIL=0
 
