@@ -292,7 +292,7 @@ src/
 frontend/src/main.zig   WASM module backing anonymous tasks
 public/                 HTML, CSS, JS, SVG favicon, generated WASM
 scripts/check.sh        local verification entry point
-scripts/smoke_test.sh   optional API smoke tests
+scripts/smoke_test.sh   API smoke tests; needs the URL of an isolated instance
 docs/                   deployment, architecture, roadmap, OpenAPI, portfolio
 Dockerfile              multi-stage build (Zig builder + slim runtime)
 docker-compose.yml      SurrealDB service (app deployed separately)
