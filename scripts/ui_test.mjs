@@ -28,9 +28,17 @@ if (target.hostname !== '127.0.0.1' || target.protocol !== 'http:' || target.por
 // the strength rules require.
 const PASSWORD = 'Aa1' + randomBytes(12).toString('base64url');
 
+// Print each result at once: when a step hangs, the log has to show which one.
 const results = [];
-const record = (name, ok, detail = '') =>
+const record = (name, ok, detail = '') => {
     results.push({ name, ok, detail });
+    console.log(`${ok ? '✅' : '❌'} ${name}${detail ? ' — ' + detail : ''}`);
+};
+// page.evaluate has no timeout of its own. The suite takes about 25 seconds.
+setTimeout(() => {
+    console.error(`❌ no progress after "${results.at(-1)?.name}"; stopped after 5 minutes`);
+    process.exit(1);
+}, 5 * 60_000).unref();
 
 function findChrome() {
     if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
@@ -544,10 +552,6 @@ try {
     await browser.close();
 }
 
-let failed = 0;
-for (const r of results) {
-    console.log(`${r.ok ? '✅' : '❌'} ${r.name}${r.detail ? ' — ' + r.detail : ''}`);
-    if (!r.ok) failed += 1;
-}
+const failed = results.filter(r => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed === 0 ? 0 : 1);
