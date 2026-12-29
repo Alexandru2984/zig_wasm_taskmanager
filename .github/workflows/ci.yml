@@ -33,6 +33,10 @@ jobs:
           # running in CI at all.
           fetch-depth: 0
 
+      # Browsers keep a stamped asset for a year, so a stale stamp would hide the change from them.
+      - name: Check asset stamps
+        run: ./scripts/stamp-assets.sh && git diff --exit-code -- public
+
       - name: Set up Zig
         uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
