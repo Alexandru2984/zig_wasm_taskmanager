@@ -162,10 +162,13 @@ paths:
       responses:
         "200":
           description: Profile
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserProfile"}
         "401":
           description: Not authenticated
     put:
-      summary: Update the current user's profile name
+      summary: Update the name and the time zone of the current user
       requestBody:
         required: true
         content:
@@ -176,9 +179,17 @@ paths:
               properties:
                 name:
                   type: string
+                timezone:
+                  type: string
+                  description: IANA name. Absent keeps the stored zone, an empty string removes it.
       responses:
         "200":
           description: Updated profile
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserProfile"}
+        "400":
+          description: Invalid name or unknown time zone
         "401":
           description: Not authenticated
   /api/profile/password:
@@ -1238,6 +1249,231 @@ paths:
         "423": {description: Workspace archived}
         "428": {description: Strong If-Match required}
         "429": {description: Shared task-write budget exhausted}
+  /api/task-templates:
+    get:
+      summary: Read the personal task templates
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: The collection; its version is also the ETag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskTemplateCollection"}
+        "401": {description: Not authenticated}
+        "429": {description: Shared read budget of the user exhausted}
+    put:
+      summary: Replace the whole collection of personal task templates
+      description: At most 20 templates and 48 KiB of encoded JSON.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+          description: The ETag of the last read; "v0" while nothing was ever saved
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SaveTaskTemplates"}
+      responses:
+        "200":
+          description: The saved collection with its new revision
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TaskTemplateCollection"}
+        "400": {description: Invalid template, collection or precondition}
+        "401": {description: Not authenticated}
+        "403": {description: Missing or wrong CSRF token}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "412": {description: Revision changed; refresh before saving}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
+  /api/getting-started:
+    get:
+      summary: Read whether the getting-started panel is hidden
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: The preference; its version is also the ETag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GettingStartedPreferences"}
+        "401": {description: Not authenticated}
+        "429": {description: Shared read budget of the user exhausted}
+    put:
+      summary: Hide or show the getting-started panel
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+          description: The ETag of the last read; "v0" while nothing was ever saved
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [hidden], properties: {hidden: {type: boolean}}}
+      responses:
+        "200":
+          description: The saved preference with its new revision
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/GettingStartedPreferences"}
+        "400": {description: Invalid body or precondition}
+        "401": {description: Not authenticated}
+        "403": {description: Missing or wrong CSRF token}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "412": {description: Revision changed; refresh before saving}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
+  /api/notification-preferences:
+    get:
+      summary: Read the notification settings
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: The settings; their version is also the ETag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationPreferences"}
+        "401": {description: Not authenticated}
+        "429": {description: Shared read budget of the user exhausted}
+    put:
+      summary: Turn notifications about mentions on or off
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+          description: The ETag of the last read; "v0" while nothing was ever saved
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [mentions], properties: {mentions: {type: boolean}}}
+      responses:
+        "200":
+          description: The saved settings with their new revision
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationPreferences"}
+        "400": {description: Invalid body or precondition}
+        "401": {description: Not authenticated}
+        "403": {description: Missing or wrong CSRF token}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "412": {description: Revision changed; refresh before saving}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
+  /api/notifications:
+    get:
+      summary: List the mentions of the user, newest first
+      description: Pages of 25. Pass next_cursor as before to read the next page.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: before
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+          description: Return only notifications with a smaller seq
+      responses:
+        "200":
+          description: One page with the counters of the whole inbox
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationPage"}
+        "400": {description: Invalid page position}
+        "401": {description: Not authenticated}
+        "429": {description: Shared read budget of the user exhausted}
+  /api/notifications/count:
+    get:
+      summary: Read only the counters of the inbox
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      responses:
+        "200":
+          description: The same document as the list, with no items
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/NotificationPage"}
+        "401": {description: Not authenticated}
+        "429": {description: Shared read budget of the user exhausted}
+  /api/notifications/read-all:
+    post:
+      summary: Mark every notification up to a sequence number as read
+      description: Send the through_seq of the page that the user has seen, so that later mentions stay unread.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [through_seq], properties: {through_seq: {type: integer, format: int64, minimum: 0}}}
+      responses:
+        "200":
+          description: Marked as read
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SuccessResponse"}
+        "400": {description: Invalid sequence}
+        "401": {description: Not authenticated}
+        "403": {description: Missing or wrong CSRF token}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "429": {description: Shared task-write budget exhausted}
+  /api/notifications/{id}:
+    put:
+      summary: Mark one notification as read, unread or dismissed
+      description: A dismissed notification leaves the inbox. At least one of the two fields is required.
+      security: [{cookieAuth: []}, {bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, example: "mention_notifications:0123456789abcdef0123456789abcdef"}
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string, example: '"v0"'}
+          description: The ETag of the last read; "v0" while nothing was ever saved
+        - name: X-CSRF-Token
+          in: header
+          schema: {type: string}
+          description: Required for cookie-authenticated writes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, minProperties: 1, properties: {read: {type: boolean}, dismissed: {type: boolean}}}
+      responses:
+        "200":
+          description: The changed notification with its new revision
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MentionNotification"}
+        "400": {description: Invalid ID, body or precondition}
+        "404": {description: Notification unavailable}
+        "401": {description: Not authenticated}
+        "403": {description: Missing or wrong CSRF token}
+        "409": {description: Transaction conflict; refresh before retrying}
+        "412": {description: Revision changed; refresh before saving}
+        "428": {description: Strong If-Match required}
+        "429": {description: Shared task-write budget exhausted}
 components:
   securitySchemes:
     cookieAuth:
@@ -1271,6 +1507,82 @@ components:
       schema:
         type: string
   schemas:
+    UserProfile:
+      type: object
+      required: [id, email, name, email_verified]
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        name: {type: string}
+        email_verified: {type: boolean}
+        timezone:
+          type: string
+          nullable: true
+          description: IANA time zone for the next date of repeating tasks; null means UTC
+          example: Europe/Bucharest
+    SuccessResponse:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string}
+    TaskTemplate:
+      type: object
+      required: [id, name, title]
+      properties:
+        id: {type: string, pattern: '^[0-9a-f]{32}$'}
+        name: {type: string, minLength: 1, maxLength: 80}
+        title: {type: string, minLength: 1, maxLength: 500}
+        notes: {type: string, maxLength: 5000, default: ""}
+        tags: {type: array, maxItems: 12, uniqueItems: true, items: {type: string, minLength: 1, maxLength: 32}}
+        priority: {type: string, enum: [low, normal, high], default: normal}
+        due_preset: {type: string, enum: [none, today, tomorrow, monday], default: none}
+    SaveTaskTemplates:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/TaskTemplate"}}
+    TaskTemplateCollection:
+      type: object
+      required: [version, items]
+      properties:
+        version: {type: integer, format: int64, minimum: 0}
+        items: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/TaskTemplate"}}
+    GettingStartedPreferences:
+      type: object
+      required: [hidden, version]
+      properties:
+        hidden: {type: boolean}
+        version: {type: integer, format: int64, minimum: 0}
+    NotificationPreferences:
+      type: object
+      required: [mentions, version]
+      properties:
+        mentions: {type: boolean}
+        version: {type: integer, format: int64, minimum: 0}
+    MentionNotification:
+      type: object
+      required: [id, task_id, workspace_id, comment_id, task_title, workspace_name, author_name, seq, version, read, created_at]
+      properties:
+        id: {type: string}
+        task_id: {type: string}
+        workspace_id: {type: string}
+        comment_id: {type: string}
+        task_title: {type: string}
+        workspace_name: {type: string}
+        author_name: {type: string}
+        seq: {type: integer, format: int64}
+        version: {type: integer, format: int64}
+        read: {type: boolean}
+        created_at: {type: string, format: date-time}
+    NotificationPage:
+      type: object
+      required: [items, unread, total, through_seq, next_cursor]
+      properties:
+        items: {type: array, maxItems: 25, items: {$ref: "#/components/schemas/MentionNotification"}}
+        unread: {type: integer, format: int64}
+        total: {type: integer, format: int64}
+        through_seq: {type: integer, format: int64}
+        next_cursor: {type: integer, format: int64, nullable: true}
     SignupRequest:
       type: object
       required: [email, password]

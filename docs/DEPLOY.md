@@ -98,9 +98,10 @@ and never restore a stale DB snapshot over newer writes as a routine rollback.
 
 ## Current release: schema 022, 2026-12-29
 
-`20261229-13fac29` is live. It adds the limit of 10 signups per network and hour.
-It has the same schema, assets and configuration as `20261228-07e42a8`, so rollback
-is only a switch: point `current` back to `20261228-07e42a8` and restart.
+`20261229-85463dc` is live. It raises the contrast of secondary text and calculates missed
+repetitions of old tasks without a loop. Schema, unit and proxy configuration are the
+same as in `20261229-13fac29`, so rollback is only a switch: point `current` back to
+`20261229-13fac29` and restart. The switch took 3.3 seconds.
 
 ## Release of schema 022, 2026-12-28
 
