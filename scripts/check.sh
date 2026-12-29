@@ -7,6 +7,13 @@ cd "$ROOT"
 echo "==> Checking that smoke tests refuse the live service"
 bash scripts/smoke_target_test.sh
 
+echo "==> Checking that every API route is documented"
+missing=0
+while read -r route; do
+  grep -q "^  $route:" docs/openapi.yaml || { echo "docs/openapi.yaml has no $route"; missing=1; }
+done < <(grep -rhoE 'eql\(u8, path, "/api/[^"]+"' src | grep -oE '/api/[^"]+' | sort -u)
+[[ "$missing" == 0 ]]
+
 echo "==> Checking formatting"
 zig fmt --check build.zig src frontend/src
 

@@ -253,6 +253,7 @@ pub fn exportData(r: zap.Request, req_alloc: std.mem.Allocator) !void {
             .email = user.email,
             .name = user.name,
             .email_verified = user.email_verified,
+            .timezone = user.timezone,
         },
         .tasks = if (parsed_tasks.value.len > 0) parsed_tasks.value[0].result else &.{},
         .workspaces = if (parsed_ws.value.len > 0) parsed_ws.value[0].result else &.{},

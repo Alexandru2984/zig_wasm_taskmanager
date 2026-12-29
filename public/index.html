@@ -485,6 +485,11 @@
                         <label for="profileNameInput">Name</label>
                         <input type="text" id="profileNameInput" autocomplete="name" required placeholder="Your name" maxlength="100">
                     </div>
+                    <div class="form-group">
+                        <label for="profileTimezone">Time zone for repeating tasks</label>
+                        <select id="profileTimezone" aria-describedby="profileTimezoneHint"></select>
+                        <p class="form-hint" id="profileTimezoneHint">Tasks you create keep their local time when the clocks change. Without a time zone they repeat in UTC.</p>
+                    </div>
                     <div class="form-error" id="profileError" role="alert" aria-live="assertive"></div>
                     <button type="submit" class="btn btn-primary btn-block">Save changes</button>
                 </form>
@@ -957,7 +962,7 @@
     </div>
 
     <script src="/task-dates.js?v=456cba98"></script>
-    <script src="/app.js?v=bbef859b"></script>
+    <script src="/app.js?v=ba4574e3"></script>
     <script src="/task-templates.js?v=1337b4cc"></script>
     <script src="/notifications.js?v=e529f0e4"></script>
     <script src="/task-comments.js?v=084dcf8f"></script>

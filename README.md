@@ -51,7 +51,9 @@ systemd-sandboxed VPS deployment.
   revisions, retry-safe posting, bounded pages and retained quotas. Viewers
   and archived workspaces are read-only; drafts/conflicts stay in memory and
   are cleared on logout. Comment posting sends no email notifications.
-- Recurring tasks (daily, weekly, monthly); completing one creates the next.
+- Recurring tasks (daily, weekly, monthly); completing one creates the next. They keep
+  their local time when the clocks change, once a user sets a time zone in the profile
+  ([rules](docs/TIME-ZONES.md)).
 - Selection mode with bulk complete, reopen and delete.
 - Workspace task trash and real Undo preserving original task/subtask IDs and
   metadata. Signed-in deletion is recoverable; account deletion is not.
@@ -179,6 +181,7 @@ RUN_COMMENTS=1 RUN_COMMENTS_UI=1 ./scripts/integration_test.sh # discussion API,
 RUN_PLANNER_UI=1 ./scripts/integration_test.sh # calendar, agenda, deadline editing and scope checks
 RUN_EFFORT=1 RUN_EFFORT_UI=1 ./scripts/integration_test.sh # effort migration, API and browser checks
 RUN_RELATIONSHIPS=1 RUN_RELATIONSHIPS_UI=1 ./scripts/integration_test.sh # dependency graph, milestones and browser
+RUN_TIMEZONES=1 RUN_TIMEZONES_UI=1 ./scripts/integration_test.sh # repeating tasks across clock changes, profile setting
 node scripts/schema_guard_test.mjs # refuse older portable families before mutation
 ```
 
