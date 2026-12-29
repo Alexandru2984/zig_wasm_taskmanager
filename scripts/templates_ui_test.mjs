@@ -73,7 +73,7 @@ try{
  });
  await check('library and tips fit phones/tablets/desktop in both themes with touch targets',async()=>{
   for(const width of [320,390,768,1440])for(const theme of ['light','dark'])for(const p of [m,v]){await p.setViewportSize({width,height:900});await p.evaluate(t=>document.documentElement.setAttribute('data-theme',t),theme);const layout=await p.evaluate(()=>({client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,modal:[...document.querySelectorAll('.modal:not([hidden]) .modal-content')].map(el=>({client:el.clientWidth,scroll:el.scrollWidth}))}));assert.ok(layout.scroll<=layout.client+1&&layout.modal.every(el=>el.scroll<=el.client+1),JSON.stringify({width,theme,layout}));}
-  for(const p of [m,v])await p.setViewportSize({width:390,height:844});assert.ok(await m.locator('#saveTaskTemplate').evaluate(el=>el.getBoundingClientRect().height>=44));assert.ok(await m.locator('#useTaskTemplate').evaluate(el=>el.getBoundingClientRect().height>=44));
+  for(const p of [m,v])await p.setViewportSize({width:390,height:844});assert.ok(await m.locator('#saveTaskTemplate').evaluate(el=>el.offsetHeight>=44));assert.ok(await m.locator('#useTaskTemplate').evaluate(el=>el.offsetHeight>=44));
  });
  await check('getting-started dismissal syncs independently, including stale preferences',async()=>{
   await a.waitForFunction(()=>gettingStarted.loaded);await a.click('#hideGettingStarted');await a.waitForFunction(()=>gettingStarted.loaded&&!gettingStarted.busy);assert.equal(await a.locator('#gettingStartedPanel').isHidden(),true);assert.equal((await api(owner,'/api/getting-started')).data.hidden,true);
