@@ -384,6 +384,29 @@ pub fn addMonthClamped(allocator: std.mem.Allocator, ts: i64, months: i64) ![]u8
     });
 }
 
+/// The first occurrence after `now` of a task that repeats from `due`, or null
+/// when it does not repeat. Missed occurrences are skipped, not caught up.
+///
+/// The arithmetic is in UTC, because the server knows no time zone of the user:
+/// a daily task at 09:00 in Bucharest moves by an hour when the clocks change.
+pub fn nextOccurrence(allocator: std.mem.Allocator, due: []const u8, recurrence: []const u8, now: i64) !?[]u8 {
+    const ts = dueDateToTimestamp(due) orelse return null;
+    if (std.mem.eql(u8, recurrence, "daily") or std.mem.eql(u8, recurrence, "weekly")) {
+        const step: i64 = if (std.mem.eql(u8, recurrence, "daily")) 86400 else 7 * 86400;
+        const count = @max(1, @divFloor(now - ts, step) + 1);
+        return try timestampToDueDate(allocator, ts + count * step);
+    }
+    if (!std.mem.eql(u8, recurrence, "monthly")) return null;
+
+    const today = civilFromDays(@divFloor(now, 86400));
+    const start = civilFromDays(@divFloor(ts, 86400));
+    const months = @max(1, (today.y - start.y) * 12 + today.m - start.m);
+    const candidate = try addMonthClamped(allocator, ts, months);
+    if ((dueDateToTimestamp(candidate) orelse return error.InvalidDueDate) > now) return candidate;
+    allocator.free(candidate);
+    return try addMonthClamped(allocator, ts, months + 1);
+}
+
 /// The database asserts due_date >= created_at, so a past date is refused at
 /// the storage layer. Catching it here turns what was an opaque write failure
 /// into a message that says what to change.
@@ -584,4 +607,46 @@ test "role and priority validators are allow-lists" {
     try std.testing.expect(validateWorkspaceInviteRole("viewer"));
     // "owner" must not be assignable via an invite.
     try std.testing.expect(!validateWorkspaceInviteRole("owner"));
+}
+
+test "nextOccurrence is the first repetition after now" {
+    const a = std.testing.allocator;
+    const Case = struct { due: []const u8, repeat: []const u8, now: []const u8, want: ?[]const u8 };
+    for ([_]Case{
+        .{ .due = "2026-03-10T09:00", .repeat = "none", .now = "2026-03-10T10:00", .want = null },
+        // Completed early: the next one still follows the due date, not today.
+        .{ .due = "2026-03-10T09:00", .repeat = "daily", .now = "2026-03-01T10:00", .want = "2026-03-11T09:00" },
+        // Exactly on time, then long overdue.
+        .{ .due = "2026-03-10T09:00", .repeat = "daily", .now = "2026-03-11T09:00", .want = "2026-03-12T09:00" },
+        .{ .due = "2026-03-10T09:00", .repeat = "weekly", .now = "2026-04-02T08:00", .want = "2026-04-07T09:00" },
+        .{ .due = "2026-01-31T09:00", .repeat = "monthly", .now = "2026-01-31T10:00", .want = "2026-02-28T09:00" },
+        .{ .due = "2026-01-31T09:00", .repeat = "monthly", .now = "2026-02-28T09:00", .want = "2026-03-31T09:00" },
+        .{ .due = "2026-12-10T12:00", .repeat = "monthly", .now = "2028-02-20T00:00", .want = "2028-03-10T12:00" },
+    }) |case| {
+        const got = try nextOccurrence(a, case.due, case.repeat, dueDateToTimestamp(case.now).?);
+        defer if (got) |date| a.free(date);
+        if (case.want) |want| try std.testing.expectEqualStrings(want, got.?) else try std.testing.expect(got == null);
+    }
+}
+
+test "nextOccurrence never repeats in the past or skips a repetition" {
+    const a = std.testing.allocator;
+    var prng = std.Random.DefaultPrng.init(20261229);
+    const random = prng.random();
+    for (0..5_000) |_| {
+        // Whole minutes, as the API stores them, across the years 2020 to 2035.
+        const ts = @divFloor(random.intRangeAtMost(i64, 1_577_836_800, 2_050_000_000), 60) * 60;
+        const now = ts + random.intRangeAtMost(i64, -40 * 86400, 400 * 86400);
+        const due = try timestampToDueDate(a, ts);
+        defer a.free(due);
+        for ([_][]const u8{ "daily", "weekly", "monthly" }, [_]i64{ 1, 7, 31 }) |repeat, longest| {
+            const date = (try nextOccurrence(a, due, repeat, now)).?;
+            defer a.free(date);
+            const next = dueDateToTimestamp(date).?;
+            try std.testing.expect(next > now and next > ts);
+            try std.testing.expect(next - @max(now, ts) <= longest * 86400);
+            try std.testing.expectEqual(@mod(ts, 86400), @mod(next, 86400));
+            if (!std.mem.eql(u8, repeat, "monthly")) try std.testing.expectEqual(0, @mod(next - ts, longest * 86400));
+        }
+    }
 }

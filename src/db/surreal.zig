@@ -612,26 +612,7 @@ pub fn mailStats(allocator: std.mem.Allocator) ![]u8 {
 }
 
 fn nextDueDate(allocator: std.mem.Allocator, due: []const u8, recurrence: []const u8) !?[]u8 {
-    const ts = validation.dueDateToTimestamp(due) orelse return null;
-    const now = std.time.timestamp();
-    const date = if (std.mem.eql(u8, recurrence, "daily") or std.mem.eql(u8, recurrence, "weekly")) blk: {
-        const step: i64 = if (std.mem.eql(u8, recurrence, "daily")) 86400 else 7 * 86400;
-        const count = @max(1, @divFloor(now - ts, step) + 1);
-        break :blk try validation.timestampToDueDate(allocator, ts + count * step);
-    } else if (std.mem.eql(u8, recurrence, "monthly")) blk: {
-        const today = try validation.timestampToDueDate(allocator, now);
-        defer allocator.free(today);
-        const year = try std.fmt.parseInt(i64, today[0..4], 10);
-        const month = try std.fmt.parseInt(i64, today[5..7], 10);
-        const due_year = try std.fmt.parseInt(i64, due[0..4], 10);
-        const due_month = try std.fmt.parseInt(i64, due[5..7], 10);
-        var months = @max(1, (year - due_year) * 12 + month - due_month);
-        const candidate = try validation.addMonthClamped(allocator, ts, months);
-        if ((validation.dueDateToTimestamp(candidate) orelse return error.InvalidDueDate) > now) break :blk candidate;
-        allocator.free(candidate);
-        months += 1;
-        break :blk try validation.addMonthClamped(allocator, ts, months);
-    } else return null;
+    const date = try validation.nextOccurrence(allocator, due, recurrence, std.time.timestamp()) orelse return null;
     defer allocator.free(date);
     return try normalizeDueDate(allocator, date);
 }
