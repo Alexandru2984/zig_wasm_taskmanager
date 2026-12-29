@@ -96,12 +96,17 @@ may be refused. Trash counts and no purge is introduced. Reverting to a
 pre-quota binary removes enforcement and the usage API; publish matched assets
 and never restore a stale DB snapshot over newer writes as a routine rollback.
 
-## Current release: schema 022, 2026-12-29
+## Current release: schema 023, 2026-12-29
 
-`20261229-85463dc` is live. It raises the contrast of secondary text and calculates missed
-repetitions of old tasks without a loop. Schema, unit and proxy configuration are the
-same as in `20261229-13fac29`, so rollback is only a switch: point `current` back to
-`20261229-13fac29` and restart. The switch took 3.3 seconds.
+`20261229-0f93ee5` is live. Repeating tasks follow the time zone of the person who created
+them; see [TIME-ZONES.md](TIME-ZONES.md). Migration 023 adds two optional fields,
+`users.timezone` and `tasks.recurrence_anchor`, and rewrites no rows. The switch took
+3.7 seconds. The export taken before the migration is in
+`/var/backups/taskmanager/20261229-release-023`; it was restored and migrated on an isolated
+server first.
+
+`20261229-85463dc` was tested on schema 023 and is the rollback release: point `current` back
+to it and restart. It ignores the new fields, so repeating tasks use UTC again.
 
 ## Release of schema 022, 2026-12-28
 
